@@ -1,4 +1,5 @@
 const { RULE_VERSIONS } = require('../core/constants');
+const { InputError } = require('../core/errors');
 const { createAlert } = require('../domain/alert');
 const { normalizeLog } = require('./normalizer');
 const { matchingRequestRules } = require('./rules/request-rules');
@@ -7,10 +8,10 @@ const { buildReport } = require('./report-builder');
 const { parseLine, decodePath } = require('./parser');
 
 function optionsFor(strategy, approvedLoadSessions) {
-  if (!RULE_VERSIONS[strategy]) throw new Error('未知规则策略');
+  if (!RULE_VERSIONS[strategy]) throw new InputError('未知规则策略');
   if (strategy === 'approved-load' && (!Array.isArray(approvedLoadSessions) || approvedLoadSessions.some(item =>
     !item || typeof item.service !== 'string' || !item.service || typeof item.sessionId !== 'string' || !item.sessionId))) {
-    throw new Error('已批准压测会话清单无效');
+    throw new InputError('已批准压测会话清单无效');
   }
   return { ruleVersion: RULE_VERSIONS[strategy], approvedKeys: new Set((approvedLoadSessions || []).map(item => `${item.service}\0${item.sessionId}`)) };
 }

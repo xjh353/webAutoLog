@@ -1,10 +1,11 @@
 const { MAX_LINES } = require('../core/constants');
+const { InputError } = require('../core/errors');
 const { shortHash } = require('../core/hash');
 const { parseLine } = require('./parser');
 
 function normalizeLog(text) {
   const lines = String(text).split(/\r?\n/);
-  if (lines.length > MAX_LINES) throw new Error(`日志超过 ${MAX_LINES.toLocaleString()} 行上限`);
+  if (lines.length > MAX_LINES) throw new InputError(`日志超过 ${MAX_LINES.toLocaleString()} 行上限`);
   const datasetId = shortHash(text);
   const events = [];
   const rejected = [];
@@ -24,7 +25,7 @@ function normalizeLog(text) {
     seenIds.add(row.eventId);
     events.push({ ...row, raw });
   });
-  if (!events.length) throw new Error('未识别到有效访问日志；请使用 Common/Combined 或 JSON Lines 格式');
+  if (!events.length) throw new InputError('未识别到有效访问日志；请使用 Common/Combined 或 JSON Lines 格式');
   return { datasetId, events, rejected };
 }
 

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { analyze } = require('../analysis/analyzer');
 const { ALERT_TRANSITIONS } = require('../core/constants');
+const { InputError } = require('../core/errors');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = path.join(__dirname, '..', '..');
@@ -108,7 +109,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': MIME[path.extname(fullPath)], 'X-Content-Type-Options': 'nosniff' });
     fs.createReadStream(fullPath).pipe(res);
   } catch (error) {
-    const invalidInput = /超过|未识别|无效/.test(error.message);
+    const invalidInput = error instanceof InputError;
     if (!invalidInput) console.error('请求处理失败:', error);
     if (!res.headersSent && !res.destroyed) json(res, invalidInput ? 400 : 500,
       { error: invalidInput ? error.message : '本地服务处理失败，请检查服务端日志' });
