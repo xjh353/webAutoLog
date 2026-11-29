@@ -1,4 +1,12 @@
 const COMBINED = /^(\S+)\s+\S+\s+\S+\s+\[([^\]]+)\]\s+"([^"\r\n]*)"\s+(\d{3})\s+(\S+)(?:\s+"([^"\r\n]*)"\s+"([^"\r\n]*)")?/;
+
+// 只接受有限的非负数；缺失或非法值返回 null，避免脏值进入报告。
+function nonNegativeNumber(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 function parseTime(value) {
   if (!value) return null;
   const apache = String(value).match(/^(\d{2})\/([A-Za-z]{3})\/(\d{4}):(\d{2}:\d{2}:\d{2})\s+([+-]\d{4})$/);
@@ -35,8 +43,8 @@ function parseLine(line, lineNumber) {
       method: parts[1].toUpperCase(), path: parts[2], route: String(row.route || parts[2]), status,
       service: row.service || 'web', sessionId: row.session_id == null || String(row.session_id).trim() === '' ? null : String(row.session_id),
       actorHint: row.actor_hint ? String(row.actor_hint) : null,
-      sourceLabel: row.source_label ?? null, latencyMs: row.latency_ms ?? null,
-      bytes: Math.max(0, Number(row.body_bytes_sent ?? row.bytes_sent ?? row.bytes ?? 0) || 0),
+      sourceLabel: row.source_label ?? null, latencyMs: nonNegativeNumber(row.latency_ms),
+      bytes: nonNegativeNumber(row.body_bytes_sent ?? row.bytes_sent ?? row.bytes) ?? 0,
       referrer: String(row.http_referer || row.referrer || '-'),
       agent: String(row.http_user_agent || row.user_agent || row.agent || '-'),
     };

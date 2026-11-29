@@ -90,3 +90,15 @@ test('accepts v2 request_id and UTC time while retaining legacy import', () => {
   assert.equal(report.events[0].time, report.events[1].time);
   assert.equal(report.events[1].eventId, 'req-1');
 });
+
+test('latency_ms 与字节数只接受非负有限数', () => {
+  const base = { time: '2026-11-04T10:05:00+08:00', remote_addr: '192.0.2.1', request: 'GET /a HTTP/1.1', status: 200 };
+  const ok = parseLine(JSON.stringify({ ...base, latency_ms: 0, bytes: 0 }), 1);
+  assert.equal(ok.latencyMs, 0);
+  assert.equal(ok.bytes, 0);
+  const dirty = parseLine(JSON.stringify({ ...base, latency_ms: -5, bytes: 'abc' }), 2);
+  assert.equal(dirty.latencyMs, null);
+  assert.equal(dirty.bytes, 0);
+  const combined = parseLine('203.0.113.10 - - [04/Nov/2026:10:05:00 +0800] "GET /a HTTP/1.1" 200 1532 "-" "UA"', 3);
+  assert.equal(combined.bytes, 1532);
+});
