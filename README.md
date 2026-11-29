@@ -5,7 +5,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 ![零运行依赖](https://img.shields.io/badge/依赖-零第三方-4c1)
 ![范围](https://img.shields.io/badge/运行-本机离线-blue)
-![测试](https://img.shields.io/badge/测试-15%2F15%20通过-brightgreen)
+![测试](https://img.shields.io/badge/测试-25%2F25%20通过-brightgreen)
 
 ## 能做什么
 
@@ -36,7 +36,7 @@ npm start
 
 ```powershell
 npm run verify        # 一键验证：先跑测试，再跑评价
-npm test              # 15 个测试：解析、去重、时间窗口、证据关联、实验约定
+npm test              # 25 个测试：解析、去重、时间窗口、证据关联、实验约定、CSV 防护、错误分类
 npm run eval          # 回放合成数据，输出会话级评价与混淆矩阵
 npm run experiment    # 双版各 3 轮，产物写入本机 data/experiments/（不入库）
 ```
@@ -73,7 +73,7 @@ npm run experiment    # 双版各 3 轮，产物写入本机 data/experiments/�
 src/analysis/     日志解析、规则检测、统计与证据关联
 src/server/       本地 HTTP 接口、报告存储、人工处置
 public/           页面与交互
-tests/            回归测试（15 项）
+tests/            回归测试（25 项）
 scripts/          合成数据的会话级评价脚本
 fixtures/         固定合成情境、外部批准清单和实验约定
 docs/             契约、评价、讲解、实验与交付材料
@@ -83,7 +83,7 @@ data/             运行时生成的本地报告（不纳入 Git）
 
 ## 验证结果
 
-`npm test` **15/15 通过**，`npm run eval` 与 `npm run experiment` 正常。一次真实运行（8 个合成会话／94 条记录，测试分区）的结果：
+`npm test` **25/25 通过**，`npm run eval` 与 `npm run experiment` 正常。一次真实运行（8 个合成会话／94 条记录，测试分区）的结果：
 
 | 版本 | TP | FP | FN | TN | Precision | Recall | FPR | 待复核 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
