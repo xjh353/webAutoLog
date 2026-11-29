@@ -7,7 +7,8 @@
     "start": "node src/server/server.js",
     "test": "node --test tests/*.test.js",
     "eval": "node scripts/eval.js",
-    "experiment": "node scripts/eval.js --save"
+    "experiment": "node scripts/eval.js --save",
+    "verify": "npm test && npm run eval"
   },
   "engines": { "node": ">=18" }
 }

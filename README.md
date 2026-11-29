@@ -35,10 +35,13 @@ npm start
 **命令行**：
 
 ```powershell
+npm run verify        # 一键验证：先跑测试，再跑评价
 npm test              # 15 个测试：解析、去重、时间窗口、证据关联、实验约定
 npm run eval          # 回放合成数据，输出会话级评价与混淆矩阵
 npm run experiment    # 双版各 3 轮，产物写入本机 data/experiments/（不入库）
 ```
+
+`npm run verify` 是提交前应跑的完整校验，等价于依次执行 `npm test` 与 `npm run eval`。
 
 ## 输入格式
 
