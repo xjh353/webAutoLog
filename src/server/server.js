@@ -101,7 +101,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, report);
     }
     if (req.method !== 'GET') return json(res, 405, { error: '不支持的请求方法' });
-    const files = { '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/app.js': 'app.js' };
+    const files = { '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/app.js': 'app.js', '/csv.js': 'csv.js' };
     const file = files[url.pathname];
     if (!file) return json(res, 404, { error: '页面不存在' });
     const fullPath = path.join(ROOT, 'public', file);

@@ -199,12 +199,7 @@ function download(format) {
   if (format === 'json') { content = JSON.stringify(report, null, 2); type = 'application/json'; }
   else {
     const columns = ['severity', 'rule', 'ruleVersion', 'time', 'ip', 'method', 'path', 'status', 'count', 'eventIds', 'disposition', 'evidence', 'advice'];
-    const csvCell = value => {
-      const text = String(value ?? '');
-      const safe = /^[\s\u0000-\u001f]*[=+@-]/.test(text) ? `'${text}` : text;
-      return `"${safe.replaceAll('"', '""')}"`;
-    };
-    content = '\ufeff' + [columns.join(','), ...report.alerts.map(a => columns.map(c => csvCell(Array.isArray(a[c]) ? a[c].join(' ') : a[c])).join(','))].join('\r\n');
+    content = CsvExport.toCsv(columns, report.alerts);
     type = 'text/csv';
   }
   const blob = new Blob([content], { type: `${type};charset=utf-8` });
