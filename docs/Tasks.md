@@ -19,4 +19,4 @@
 
 在仓库根目录运行 `npm test`、`npm run eval`。需要完整输入、报告和逐次结果时运行 `npm run experiment`，其产物写入忽略的 `data/experiments/`。记录所用 Git 提交号、Node 版本、命令结果和运行日期。评价结论仅限于当前合成数据；具体分母与局限见[评价记录](evaluation.md)。
 
-2026-11-12 已在本机核对一次运行入口：提交 `91ecf2b`、Node v22.22.2 / win32 / x64，`npm test` 14 项全部通过（当时口径；2026-11-14 新增一条约定约束测试后当前为 15 项），`npm run eval` 与 `npm run experiment` 退出码均为 0。提交号、命令结果、运行日期与执行状态固定在[运行证据的 manifest](../evidence/run-2026-11-12/manifest.json)，六条逐次结果见 [result.json](../evidence/run-2026-11-12/result.json)。这份记录只说明本机构造数据上的入口可用，不代表伙伴复现、人工签署或真实业务校准。
+2026-11-12 已在本机核对一次运行入口：提交 `91ecf2b`、Node v22.22.2 / win32 / x64，`npm test` 14 项全部通过（当时口径；2026-11-14 新增一条约定约束测试后为 15 项，此后陆续补充回归测试，当前计数以 README 徽章为准），`npm run eval` 与 `npm run experiment` 退出码均为 0。提交号、命令结果、运行日期与执行状态固定在[运行证据的 manifest](../evidence/run-2026-11-12/manifest.json)，六条逐次结果见 [result.json](../evidence/run-2026-11-12/result.json)。这份记录只说明本机构造数据上的入口可用，不代表伙伴复现、人工签署或真实业务校准。
