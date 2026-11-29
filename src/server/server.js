@@ -27,9 +27,9 @@ function readBody(req) {
       else if (!tooLarge) chunks.push(chunk);
     });
     req.on('end', () => {
-      if (tooLarge) return reject(new Error('文件超过 10 MB 上限'));
+      if (tooLarge) return reject(new InputError('文件超过 10 MB 上限'));
       try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
-      catch { reject(new Error('请求内容不是有效 JSON')); }
+      catch { reject(new InputError('请求内容不是有效 JSON')); }
     });
     req.on('error', reject);
   });

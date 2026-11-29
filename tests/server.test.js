@@ -32,3 +32,18 @@ test('persists an analysis and validates alert review transitions', async () => 
     if (reportId) fs.rmSync(path.join(__dirname, '..', 'data', `${reportId}.json`), { force: true });
   }
 });
+
+test('请求体非法或超限属于输入错误，返回 400 而非 500', async () => {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const broken = await fetch(base + '/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: 'not-json' });
+    assert.equal(broken.status, 400);
+    assert.match((await broken.json()).error, /不是有效 JSON/);
+    const notObject = await fetch(base + '/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '"a string"' });
+    assert.equal(notObject.status, 400);
+    assert.match((await notObject.json()).error, /非空日志内容/);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
