@@ -14,7 +14,10 @@ function buildMetrics(events, alerts) {
     if (row.status >= 400) stat.errors++;
     byIp.set(row.ip, stat);
   }
-  for (const alert of alerts) byIp.get(alert.ip).alerts++;
+  for (const alert of alerts) {
+    const stat = byIp.get(alert.ip);
+    if (stat) stat.alerts++;
+  }
   return { statusGroups, timeline: [...byMinute].sort(([a], [b]) => a.localeCompare(b)).map(([time, count]) => ({ time, count })),
     topIps: [...byIp.values()].sort((a, b) => b.alerts - a.alerts || b.requests - a.requests).slice(0, 10), uniqueIps: byIp.size };
 }
