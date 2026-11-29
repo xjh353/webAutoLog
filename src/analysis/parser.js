@@ -18,7 +18,15 @@ function parseTime(value) {
     value = `${apache[3]}-${String(month + 1).padStart(2, '0')}-${apache[1]}T${apache[4]}${offset}`;
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  if (Number.isNaN(date.getTime())) return null;
+  // Date 会把 2026-02-30 自动归一化为 03-02；这里按原始年月日复核，拒绝不存在的日期。
+  const parts = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (parts) {
+    const year = Number(parts[1]), month = Number(parts[2]), day = Number(parts[3]);
+    const probe = new Date(Date.UTC(year, month - 1, day));
+    if (probe.getUTCFullYear() !== year || probe.getUTCMonth() + 1 !== month || probe.getUTCDate() !== day) return null;
+  }
+  return date.toISOString();
 }
 
 function parseLine(line, lineNumber) {

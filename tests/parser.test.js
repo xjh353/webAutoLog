@@ -18,3 +18,11 @@ test('Apache 时间大小写月份均可解析，非法月份仍拒绝', () => {
   assert.equal(at('NOV'), '2026-11-04T02:05:00.000Z');
   assert.equal(at('Xyz'), null);
 });
+
+test('不存在的日期被拒绝，不因 JS 自动归一化而失真', () => {
+  const at = time => parseLine(JSON.stringify({ event_time: time, remote_addr: '1.2.3.4', request: 'GET /a HTTP/1.1', status: 200 }), 1).time;
+  assert.equal(at('2026-02-30T10:00:00Z'), null);
+  assert.equal(at('2026-13-01T10:00:00Z'), null);
+  assert.equal(at('2026-02-29T10:00:00Z'), null);  // 2026 非闰年
+  assert.equal(at('2026-02-28T10:00:00Z'), '2026-02-28T10:00:00.000Z');
+});
