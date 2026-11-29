@@ -12,7 +12,7 @@ function parseTime(value) {
   const apache = String(value).match(/^(\d{2})\/([A-Za-z]{3})\/(\d{4}):(\d{2}:\d{2}:\d{2})\s+([+-]\d{4})$/);
   if (apache) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const month = months.indexOf(apache[2]);
+    const month = months.findIndex(name => name.toLowerCase() === apache[2].toLowerCase());
     if (month < 0) return null;
     const offset = apache[5].replace(/(\d{2})(\d{2})$/, '$1:$2');
     value = `${apache[3]}-${String(month + 1).padStart(2, '0')}-${apache[1]}T${apache[4]}${offset}`;
