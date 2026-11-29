@@ -3,8 +3,15 @@ const { InputError } = require('../core/errors');
 const { shortHash } = require('../core/hash');
 const { parseLine } = require('./parser');
 
-function normalizeLog(text) {
+// 文件末尾的换行符会产生一个空元素，不应计入行数上限。
+function splitLines(text) {
   const lines = String(text).split(/\r?\n/);
+  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
+  return lines;
+}
+
+function normalizeLog(text) {
+  const lines = splitLines(text);
   if (lines.length > MAX_LINES) throw new InputError(`日志超过 ${MAX_LINES.toLocaleString()} 行上限`);
   const datasetId = shortHash(text);
   const events = [];
@@ -29,4 +36,4 @@ function normalizeLog(text) {
   return { datasetId, events, rejected };
 }
 
-module.exports = { normalizeLog };
+module.exports = { normalizeLog, splitLines };
