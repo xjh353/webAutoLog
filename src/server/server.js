@@ -35,10 +35,18 @@ function readBody(req) {
   });
 }
 
+const REPORT_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/;
+
 function listHistory() {
   if (!fs.existsSync(DATA)) return [];
-  return fs.readdirSync(DATA).filter(name => /^[a-f0-9-]{36}\.json$/.test(name))
-    .map(name => { try { const { id, filename, createdAt, summary } = JSON.parse(fs.readFileSync(path.join(DATA, name))); return { id, filename, createdAt, summary }; } catch { return null; } })
+  return fs.readdirSync(DATA).filter(name => REPORT_FILE.test(name))
+    .map(name => {
+      try {
+        const { id, filename, createdAt, summary } = JSON.parse(fs.readFileSync(path.join(DATA, name)));
+        if (!id || typeof createdAt !== 'string') return null; // 跳过缺字段的旧报告，避免排序时崩溃
+        return { id, filename, createdAt, summary };
+      } catch { return null; }
+    })
     .filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20);
 }
 

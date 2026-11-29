@@ -33,6 +33,27 @@ test('persists an analysis and validates alert review transitions', async () => 
   }
 });
 
+test('历史列表跳过残缺报告与非 UUID 文件，不再整页 500', async () => {
+  const dataDir = path.join(__dirname, '..', 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const stale = path.join(dataDir, '22222222-2222-2222-2222-222222222222.json');
+  const malformed = path.join(dataDir, '------------------------------------.json');
+  fs.writeFileSync(stale, JSON.stringify({ id: '22222222-2222-2222-2222-222222222222', filename: 'old.log' }));
+  fs.writeFileSync(malformed, JSON.stringify({ createdAt: '2026-01-01T00:00:00.000Z' }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const response = await fetch(base + '/api/history');
+    assert.equal(response.status, 200);
+    const list = await response.json();
+    assert.equal(list.some(item => item.id === '22222222-2222-2222-2222-222222222222'), false);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(stale, { force: true });
+    fs.rmSync(malformed, { force: true });
+  }
+});
+
 test('请求体非法或超限属于输入错误，返回 400 而非 500', async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
