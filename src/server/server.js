@@ -50,12 +50,12 @@ function listHistory() {
     .filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20);
 }
 
-function demoLog() {
-  const base = Date.parse('2026-11-04T10:00:00+08:00');
+function demoLog(baseTime = '2026-11-04T10:00:00+08:00') {
+  const base = Date.parse(baseTime);
   const lines = [];
   const add = (offset, ip, method, url, status, agent = 'Mozilla/5.0') => {
-    const d = new Date(base + offset * 1000);
-    const stamp = `${String(d.getUTCDate()).padStart(2, '0')}/Nov/2026:${String(d.getUTCHours() + 8).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')} +0800`;
+    const d = new Date(base + offset * 1000 + 8 * 60 * 60 * 1000); // 移到 +08:00 表示后按 UTC 读取，跨日自动进位
+    const stamp = `${String(d.getUTCDate()).padStart(2, '0')}/Nov/2026:${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')} +0800`;
     lines.push(`${ip} - - [${stamp}] "${method} ${url} HTTP/1.1" ${status} 1240 "-" "${agent}"`);
   };
   for (let i = 0; i < 70; i++) add(i * 14, ['192.0.2.14', '192.0.2.48', '198.51.100.9'][i % 3], 'GET', ['/','/products','/about','/docs'][i % 4], 200);
