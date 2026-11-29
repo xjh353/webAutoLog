@@ -55,7 +55,7 @@ function parseLine(line, lineNumber) {
   if (!parts) return null;
   return {
     line: lineNumber, eventId: null, time: parseTime(match[2]), ip: match[1], sourceField: 'log_ip', method: parts[1].toUpperCase(),
-    path: parts[2], route: parts[2], status: Number(match[4]), bytes: Number(match[5]) || 0,
+    path: parts[2], route: parts[2], status: Number(match[4]), bytes: nonNegativeNumber(match[5]) ?? 0,
     service: 'web', sessionId: null, actorHint: null, sourceLabel: null, latencyMs: null,
     referrer: match[6] || '-', agent: match[7] || '-',
   };
