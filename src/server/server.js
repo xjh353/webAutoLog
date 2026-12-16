@@ -11,9 +11,35 @@ const DATA = path.join(ROOT, 'data');
 const MAX_BODY = 10 * 1024 * 1024;
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
 
+// 只接受本机回环主机名：防止 DNS 重绑定把恶意域名解析到 127.0.0.1 后借浏览器读本机报告。
+const ALLOWED_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};
+
 function json(res, status, value) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
   res.end(JSON.stringify(value));
+}
+
+function hostAllowed(req) {
+  const host = String(req.headers.host || '').trim().toLowerCase();
+  return ALLOWED_HOSTS.has(host.replace(/:\d+$/, ''));
+}
+
+// 浏览器发起的写请求必须与本页面同源；没有 Origin 头说明不是跨站表单/脚本发起。
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try { return new URL(origin).host === String(req.headers.host || ''); }
+  catch { return false; }
+}
+
+function isJsonRequest(req) {
+  return String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() === 'application/json';
 }
 
 function readBody(req) {
@@ -36,6 +62,41 @@ function readBody(req) {
 }
 
 const REPORT_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/;
+
+// 报告写入先落临时文件再改名，避免进程中断留下半截 JSON（历史列表与详情都依赖文件可解析）。
+function atomicWriteJson(target, value) {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(value));
+  try {
+    fs.renameSync(temp, target);
+  } catch {
+    // Windows 下目标已存在时改名可能失败；先删旧文件再改名，仍保证不会留下半截内容。
+    fs.rmSync(target, { force: true });
+    fs.renameSync(temp, target);
+  }
+}
+
+// 同一份报告的读-改-写串行化，避免两次处置请求互相覆盖 reviews。
+const reportLocks = new Map();
+function withReportLock(id, task) {
+  const pending = (reportLocks.get(id) || Promise.resolve()).then(task, task);
+  reportLocks.set(id, pending.then(() => {}, () => {}));
+  return pending;
+}
+
+function sweepTempFiles() {
+  if (!fs.existsSync(DATA)) return;
+  for (const name of fs.readdirSync(DATA)) {
+    if (!name.endsWith('.tmp')) continue;
+    try { fs.rmSync(path.join(DATA, name), { force: true }); } catch { /* 残留文件清理失败不影响启动 */ }
+  }
+}
+
+function saveReport(report) {
+  const target = path.join(DATA, `${report.id}.json`);
+  return withReportLock(report.id, () => atomicWriteJson(target, report));
+}
 
 function listHistory() {
   if (!fs.existsSync(DATA)) return [];
@@ -70,51 +131,67 @@ function demoLog() {
   return lines.join('\n');
 }
 
+sweepTempFiles();
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   try {
+    if (!hostAllowed(req)) return json(res, 403, { error: '只允许通过 127.0.0.1 或 localhost 访问本机服务' });
+    const writeRequest = req.method === 'POST';
+    if (writeRequest && !sameOrigin(req)) return json(res, 403, { error: '拒绝跨站提交：请求来源与页面不同源' });
+    if (writeRequest && !isJsonRequest(req)) return json(res, 415, { error: '写接口只接受 application/json 请求体' });
     if (url.pathname === '/api/history' && req.method === 'GET') return json(res, 200, listHistory());
     if (url.pathname === '/api/demo' && req.method === 'GET') return json(res, 200, { text: demoLog(), filename: '示例访问日志.log' });
     const detail = url.pathname.match(/^\/api\/history\/([a-f0-9-]{36})$/);
     if (detail && req.method === 'GET') {
       const file = path.join(DATA, `${detail[1]}.json`);
-      return fs.existsSync(file) ? json(res, 200, JSON.parse(fs.readFileSync(file))) : json(res, 404, { error: '记录不存在' });
+      if (!fs.existsSync(file)) return json(res, 404, { error: '记录不存在' });
+      try {
+        return json(res, 200, JSON.parse(fs.readFileSync(file, 'utf8')));
+      } catch {
+        console.error(`报告文件无法解析: ${detail[1]}`);
+        return json(res, 409, { error: '该报告文件已损坏，无法读取；请重新导入日志生成新报告' });
+      }
     }
     const review = url.pathname.match(/^\/api\/history\/([a-f0-9-]{36})\/alerts\/([a-f0-9-]{36})\/review$/);
     if (review && req.method === 'POST') {
       const body = await readBody(req);
-      const file = path.join(DATA, `${review[1]}.json`);
-      if (!fs.existsSync(file)) return json(res, 404, { error: '报告不存在' });
-      const report = JSON.parse(fs.readFileSync(file));
-      const alert = report.alerts.find(a => a.id === review[2]);
-      if (!alert) return json(res, 404, { error: '告警不存在' });
-      const to = body?.status;
-      const actor = String(body?.actor || '').trim();
-      const reason = String(body?.reason || '').trim();
-      if (!ALERT_TRANSITIONS[alert.disposition || 'NEW']?.includes(to) || !actor || !reason || actor.length > 80 || reason.length > 500) {
-        return json(res, 400, { error: '状态转换无效，或缺少操作人和理由' });
-      }
-      const from = alert.disposition || 'NEW';
-      alert.disposition = to;
-      alert.reviews ||= [];
-      alert.reviews.push({ from, to, actor, reason, at: new Date().toISOString() });
-      fs.writeFileSync(file, JSON.stringify(report));
-      return json(res, 200, report);
+      const reportId = review[1];
+      const file = path.join(DATA, `${reportId}.json`);
+      return await withReportLock(reportId, () => {
+        if (!fs.existsSync(file)) return json(res, 404, { error: '报告不存在' });
+        let report;
+        try { report = JSON.parse(fs.readFileSync(file, 'utf8')); }
+        catch { return json(res, 409, { error: '该报告文件已损坏，无法写入处置记录' }); }
+        const alert = report.alerts.find(a => a.id === review[2]);
+        if (!alert) return json(res, 404, { error: '告警不存在' });
+        const to = body?.status;
+        const actor = typeof body?.actor === 'string' ? body.actor.trim() : '';
+        const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+        if (!ALERT_TRANSITIONS[alert.disposition || 'NEW']?.includes(to) || !actor || !reason || actor.length > 80 || reason.length > 500) {
+          return json(res, 400, { error: '状态转换无效，或缺少操作人和理由' });
+        }
+        const from = alert.disposition || 'NEW';
+        alert.disposition = to;
+        alert.reviews ||= [];
+        alert.reviews.push({ from, to, actor, reason, at: new Date().toISOString() });
+        atomicWriteJson(file, report);
+        return json(res, 200, report);
+      });
     }
     if (url.pathname === '/api/analyze' && req.method === 'POST') {
       const body = await readBody(req);
       if (!body || typeof body.text !== 'string' || !body.text.trim()) return json(res, 400, { error: '请提供非空日志内容' });
-      const report = analyze(body.text, body.filename || '手动输入日志');
-      fs.mkdirSync(DATA, { recursive: true });
-      fs.writeFileSync(path.join(DATA, `${report.id}.json`), JSON.stringify(report));
+      const report = analyze(body.text, typeof body.filename === 'string' ? body.filename : '手动输入日志');
+      await saveReport(report);
       return json(res, 200, report);
     }
     if (req.method !== 'GET') return json(res, 405, { error: '不支持的请求方法' });
-    const files = { '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/app.js': 'app.js', '/csv.js': 'csv.js' };
+    const files = { '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/app.js': 'app.js', '/csv.js': 'csv.js', '/filters.js': 'filters.js' };
     const file = files[url.pathname];
     if (!file) return json(res, 404, { error: '页面不存在' });
     const fullPath = path.join(ROOT, 'public', file);
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(fullPath)], 'X-Content-Type-Options': 'nosniff' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(fullPath)], ...SECURITY_HEADERS });
     fs.createReadStream(fullPath).pipe(res);
   } catch (error) {
     const invalidInput = error instanceof InputError;

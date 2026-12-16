@@ -11,8 +11,19 @@ function el(tag, className, text) {
   return node;
 }
 
+const DISPOSITION_LABEL = { NEW: '待分诊', TRIAGED: '已分诊', CONFIRMED: '已确认', DISMISSED: '已排除', CLOSED: '已关闭' };
+
 function formatTime(value) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '时间未知';
+}
+
+// 规则下拉跟着当前报告刷新，但保留用户已选的规则，避免重新分析后筛选条件莫名失效。
+function refreshRuleOptions() {
+  const select = $('rule-filter');
+  const previous = select.value;
+  select.replaceChildren(new Option('全部规则', 'all'));
+  for (const option of AlertFilter.ruleOptions(report?.alerts)) select.append(new Option(option.label, option.value));
+  select.value = [...select.options].some(item => item.value === previous) ? previous : 'all';
 }
 
 function message(text, error = false) {
@@ -102,6 +113,7 @@ function renderReport() {
   }
   if (summary.invalidCount) message(`有 ${summary.invalidCount} 行无法解析，已跳过。`);
   else message('');
+  refreshRuleOptions();
   renderAlerts();
   setView('overview');
 }
@@ -109,9 +121,10 @@ function renderReport() {
 function renderAlerts() {
   const body = $('alerts-body'); body.replaceChildren();
   const eventById = new Map((report?.events || []).map(event => [event.eventId, event]));
-  const severity = $('severity-filter').value;
-  const query = $('alert-search').value.trim().toLowerCase();
-  const rows = (report?.alerts || []).filter(a => (severity === 'all' || a.severity === severity) && (!query || [a.ip, a.rule, a.path, a.evidence].join(' ').toLowerCase().includes(query)));
+  const rows = AlertFilter.filterAlerts(report?.alerts, {
+    severity: $('severity-filter').value, status: $('status-filter').value,
+    rule: $('rule-filter').value, query: $('alert-search').value,
+  });
   for (const alert of rows.slice(0, visibleAlerts)) {
     const tr = el('tr'); const level = el('td'); level.append(el('span', `severity ${alert.severity}`, alert.severity === 'high' ? '高危' : '中危'));
     const rule = el('td'); rule.append(el('span', 'rule-name', alert.rule), el('span', 'evidence', alert.evidence), el('span', 'advice', alert.advice));
@@ -131,7 +144,8 @@ function renderAlerts() {
       rule.append(details);
     }
     const review = el('td');
-    review.append(el('span', 'trace', alert.disposition || 'NEW'));
+    const disposition = alert.disposition || 'NEW';
+    review.append(el('span', 'trace', `${disposition} · ${DISPOSITION_LABEL[disposition] || '未知'}`));
     const actions = { NEW: [['TRIAGED', '分诊']], TRIAGED: [['CONFIRMED', '确认'], ['DISMISSED', '排除']], CONFIRMED: [['CLOSED', '关闭']], DISMISSED: [['CLOSED', '关闭']] };
     for (const [status, label] of actions[alert.disposition || 'NEW'] || []) {
       const button = el('button', 'review-btn', label);
@@ -148,8 +162,12 @@ function renderAlerts() {
     tr.append(level, rule, el('td', '', alert.ip), el('td', '', formatTime(alert.time)), el('td', '', String(alert.status)), review); body.append(tr);
   }
   $('alerts-empty').hidden = rows.length > 0;
-  $('more-alerts').hidden = rows.length <= visibleAlerts;
-  $('more-alerts').textContent = `已显示 ${Math.min(visibleAlerts, rows.length)} / ${rows.length} 条 · 显示更多`;
+  const counts = AlertFilter.dispositionCounts(report?.alerts);
+  const more = $('more-alerts');
+  more.hidden = !report;
+  more.textContent = rows.length > visibleAlerts
+    ? `已显示 ${visibleAlerts} / ${rows.length} 条 · 显示更多`
+    : `已显示 ${rows.length} 条（全部 ${counts.all} 条 · 待分诊 ${counts.NEW} 条）`;
 }
 
 async function reviewAlert(alert, status) {
@@ -212,7 +230,9 @@ for (const name of ['overview', 'alerts', 'history']) $('nav-' + name).addEventL
 $('import-button').addEventListener('click', () => $('file-input').click());
 $('file-input').addEventListener('change', event => handleFile(event.target.files[0]));
 $('demo-button').addEventListener('click', async () => { try { const demo = await api('/api/demo'); await analyzeText(demo.text, demo.filename); } catch (error) { message(error.message, true); } });
-$('severity-filter').addEventListener('change', () => { visibleAlerts = 100; renderAlerts(); });
+for (const name of ['severity-filter', 'status-filter', 'rule-filter']) {
+  $(name).addEventListener('change', () => { visibleAlerts = 100; renderAlerts(); });
+}
 $('alert-search').addEventListener('input', () => { visibleAlerts = 100; renderAlerts(); });
 $('more-alerts').addEventListener('click', () => { visibleAlerts += 100; renderAlerts(); });
 $('export-json').addEventListener('click', () => download('json'));
