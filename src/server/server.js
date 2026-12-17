@@ -2,13 +2,14 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { analyze } = require('../analysis/analyzer');
-const { ALERT_TRANSITIONS } = require('../core/constants');
+const { ALERT_TRANSITIONS, MAX_REPORTS } = require('../core/constants');
 const { InputError } = require('../core/errors');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = path.join(__dirname, '..', '..');
-const DATA = path.join(ROOT, 'data');
+const DATA = process.env.WEB_LOG_AUDIT_DATA_DIR ? path.resolve(process.env.WEB_LOG_AUDIT_DATA_DIR) : path.join(ROOT, 'data');
 const MAX_BODY = 10 * 1024 * 1024;
+const MAX_EVENT_LOOKUP = 500;
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
 
 // 只接受本机回环主机名：防止 DNS 重绑定把恶意域名解析到 127.0.0.1 后借浏览器读本机报告。
@@ -93,9 +94,39 @@ function sweepTempFiles() {
   }
 }
 
+// 保留策略：只按 createdAt 淘汰最旧的报告；损坏或缺少 createdAt 的文件排序最靠前，优先清掉。
+function pruneReports(limit = MAX_REPORTS) {
+  if (!fs.existsSync(DATA)) return [];
+  const entries = fs.readdirSync(DATA).filter(name => REPORT_FILE.test(name))
+    .map(name => {
+      try {
+        const report = JSON.parse(fs.readFileSync(path.join(DATA, name), 'utf8'));
+        return { name, createdAt: typeof report.createdAt === 'string' ? report.createdAt : '' };
+      } catch { return { name, createdAt: '' }; }
+    })
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name));
+  const removed = [];
+  while (entries.length - removed.length > limit) {
+    const oldest = entries[removed.length];
+    try { fs.rmSync(path.join(DATA, oldest.name), { force: true }); removed.push(oldest.name); } catch { break; }
+  }
+  return removed;
+}
+
 function saveReport(report) {
   const target = path.join(DATA, `${report.id}.json`);
-  return withReportLock(report.id, () => atomicWriteJson(target, report));
+  return withReportLock(report.id, () => { atomicWriteJson(target, report); pruneReports(MAX_REPORTS); });
+}
+
+function readReportFile(id) {
+  const file = path.join(DATA, `${id}.json`);
+  if (!fs.existsSync(file)) return { notFound: true };
+  try {
+    return { report: JSON.parse(fs.readFileSync(file, 'utf8')) };
+  } catch {
+    console.error(`报告文件无法解析: ${id}`);
+    return { corrupt: true };
+  }
 }
 
 function listHistory() {
@@ -119,7 +150,7 @@ function demoLog() {
     const stamp = `${String(d.getUTCDate()).padStart(2, '0')}/Nov/2026:${String(d.getUTCHours() + 8).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')} +0800`;
     lines.push(`${ip} - - [${stamp}] "${method} ${url} HTTP/1.1" ${status} 1240 "-" "${agent}"`);
   };
-  for (let i = 0; i < 70; i++) add(i * 14, ['192.0.2.14', '192.0.2.48', '198.51.100.9'][i % 3], 'GET', ['/','/products','/about','/docs'][i % 4], 200);
+  for (let i = 0; i < 70; i++) add(i * 14, ['192.0.2.14', '192.0.2.48', '198.51.100.9'][i % 3], 'GET', ['/', '/products', '/about', '/docs'][i % 4], 200);
   for (let i = 0; i < 10; i++) add(120 + i * 4, '203.0.113.27', 'POST', '/login', 401);
   for (let i = 0; i < 11; i++) add(260 + i * 3, '203.0.113.88', 'GET', `/missing-${i}`, 404, 'gobuster/3.6');
   add(310, '203.0.113.88', 'GET', '/.env', 404, 'gobuster/3.6');
@@ -137,22 +168,50 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   try {
     if (!hostAllowed(req)) return json(res, 403, { error: '只允许通过 127.0.0.1 或 localhost 访问本机服务' });
-    const writeRequest = req.method === 'POST';
+    const writeRequest = req.method === 'POST' || req.method === 'DELETE';
     if (writeRequest && !sameOrigin(req)) return json(res, 403, { error: '拒绝跨站提交：请求来源与页面不同源' });
-    if (writeRequest && !isJsonRequest(req)) return json(res, 415, { error: '写接口只接受 application/json 请求体' });
+    if (req.method === 'POST' && !isJsonRequest(req)) return json(res, 415, { error: '写接口只接受 application/json 请求体' });
     if (url.pathname === '/api/history' && req.method === 'GET') return json(res, 200, listHistory());
     if (url.pathname === '/api/demo' && req.method === 'GET') return json(res, 200, { text: demoLog(), filename: '示例访问日志.log' });
+
     const detail = url.pathname.match(/^\/api\/history\/([a-f0-9-]{36})$/);
     if (detail && req.method === 'GET') {
-      const file = path.join(DATA, `${detail[1]}.json`);
-      if (!fs.existsSync(file)) return json(res, 404, { error: '记录不存在' });
-      try {
-        return json(res, 200, JSON.parse(fs.readFileSync(file, 'utf8')));
-      } catch {
-        console.error(`报告文件无法解析: ${detail[1]}`);
-        return json(res, 409, { error: '该报告文件已损坏，无法读取；请重新导入日志生成新报告' });
-      }
+      const result = readReportFile(detail[1]);
+      if (result.notFound) return json(res, 404, { error: '记录不存在' });
+      if (result.corrupt) return json(res, 409, { error: '该报告文件已损坏，无法读取；请重新导入日志生成新报告' });
+      const report = result.report;
+      // 默认返回完整报告（兼容既有调用）；view=light 只给概览与截断后的隔离样本，事件用 /events 按需回查。
+      if (url.searchParams.get('view') !== 'light') return json(res, 200, report);
+      const { events, rejected, ...rest } = report;
+      return json(res, 200, { ...rest, events: [], rejected: (rejected || []).slice(0, 20), rejectedTotal: (rejected || []).length, light: true });
     }
+    if (detail && req.method === 'DELETE') {
+      return await withReportLock(detail[1], () => {
+        const file = path.join(DATA, `${detail[1]}.json`);
+        if (!fs.existsSync(file)) return json(res, 404, { error: '报告不存在' });
+        fs.rmSync(file, { force: true });
+        return json(res, 200, { deleted: detail[1] });
+      });
+    }
+
+    const eventsRoute = url.pathname.match(/^\/api\/history\/([a-f0-9-]{36})\/events$/);
+    if (eventsRoute && req.method === 'GET') {
+      const ids = String(url.searchParams.get('ids') || '').split(',').map(item => item.trim()).filter(Boolean);
+      if (!ids.length) return json(res, 400, { error: '请通过 ids 指定要回查的事件 ID' });
+      if (ids.length > MAX_EVENT_LOOKUP) return json(res, 400, { error: `单次最多回查 ${MAX_EVENT_LOOKUP} 条事件` });
+      const result = readReportFile(eventsRoute[1]);
+      if (result.notFound) return json(res, 404, { error: '报告不存在' });
+      if (result.corrupt) return json(res, 409, { error: '该报告文件已损坏，无法读取；请重新导入日志生成新报告' });
+      const index = new Map((result.report.events || []).map(event => [event.eventId, event]));
+      const events = [];
+      const missing = [];
+      for (const id of ids) {
+        const event = index.get(id);
+        if (event) events.push(event); else missing.push(id);
+      }
+      return json(res, 200, { events, missing });
+    }
+
     const review = url.pathname.match(/^\/api\/history\/([a-f0-9-]{36})\/alerts\/([a-f0-9-]{36})\/review$/);
     if (review && req.method === 'POST') {
       const body = await readBody(req);
@@ -202,4 +261,4 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) server.listen(PORT, '127.0.0.1', () => console.log(`Web 日志审计工作台运行于 http://127.0.0.1:${PORT}`));
-module.exports = { server, demoLog };
+module.exports = { server, demoLog, pruneReports };
