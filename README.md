@@ -5,7 +5,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 ![零运行依赖](https://img.shields.io/badge/依赖-零第三方-4c1)
 ![范围](https://img.shields.io/badge/运行-本机离线-blue)
-![测试](https://img.shields.io/badge/测试-45%2F45%20通过-brightgreen)
+![测试](https://img.shields.io/badge/测试-55%2F55%20通过-brightgreen)
 
 ## 能做什么
 
@@ -14,7 +14,8 @@
 - **规则检测**：5 类单条请求规则 + 4 类滚动 60 秒窗口规则，覆盖注入特征、路径探测、登录失败与异常状态码。
 - **人工处置闭环**：`NEW → TRIAGED → CONFIRMED/DISMISSED → CLOSED`，每步记录操作人、理由与前后状态；告警列表可按级别、处置状态、规则与关键词（IP/路径/证据/事件 ID）组合筛选。
 - **可重复评价**：固定合成会话 + 双版本实验（P2-R1 默认 / P2-R2 获批压测候选），会话级 TP/FP/FN/TN 与逐次记录。
-- **本机安全**：仅监听 `127.0.0.1`，不发送日志到外部；写接口校验 Host、Origin 与 `application/json`，报告原子写入并以 CSP/`nosniff`/`frame-ancestors` 收窄页面能力；导出覆盖完整告警，CSV 做公式注入防护。
+- **本机安全**：仅监听 `127.0.0.1`，不发送日志到外部；写接口（含删除）校验 Host、Origin 与 `application/json`，报告原子写入并以 CSP/`nosniff`/`frame-ancestors` 收窄页面能力；导出覆盖完整告警，CSV 做公式注入防护。
+- **存储与加载可控**：历史详情默认只带摘要，事件原文按告警证据按需回查；历史报告可在页面删除，`data/` 最多保留 200 份（超出按创建时间淘汰最旧）；`npm run report <日志文件>` 可不进浏览器直接出 Markdown/JSON 审计结论。
 
 ## 需求分析
 
@@ -32,7 +33,7 @@
 
 ### 非功能需求与范围
 
-工具应能在 Node.js 18 及以上环境直接启动，不要求数据库或外部服务。服务只绑定 `127.0.0.1`；日志和报告保存在本机。前端以文本方式显示日志字段，避免把路径中的 HTML 当作页面内容执行。写接口只接受 `Host` 为回环主机名、`Origin` 同源且 `Content-Type: application/json` 的请求，用来挡住 DNS 重绑定与跨站表单提交；报告先写临时文件再改名，避免中断留下半截 JSON。单次导入受 10 MB 请求体与 100,000 行上限约束，避免无界读取。当前版本不提供多用户认证、加密存储和并发写入控制，因此不能直接作为多人共享服务部署。
+工具应能在 Node.js 18 及以上环境直接启动，不要求数据库或外部服务。服务只绑定 `127.0.0.1`；日志和报告保存在本机。前端以文本方式显示日志字段，避免把路径中的 HTML 当作页面内容执行。写接口只接受 `Host` 为回环主机名、`Origin` 同源且 `Content-Type: application/json` 的请求（删除接口同样校验 Host 与 Origin），用来挡住 DNS 重绑定与跨站表单提交；报告先写临时文件再改名，避免中断留下半截 JSON。单次导入受 10 MB 请求体与 100,000 行上限约束，避免无界读取；`data/` 最多保留 200 份报告，超出时淘汰创建时间最早的一份，页面可手动删除历史报告。网页打开历史报告时只拉取摘要视图（`?view=light`），事件原文通过 `/events` 按需回查，避免打开历史时一次传输整份事件明细。当前版本不提供多用户认证、加密存储和并发写入控制，因此不能直接作为多人共享服务部署。
 
 ## 快速开始
 
@@ -48,15 +49,16 @@ npm start
 
 ## 用法
 
-**页面**：导入日志 → 查看总览统计与状态码分布 → 在告警列表按级别、IP、规则或路径筛选 → 点开证据回查原始事件 → 分诊/确认/排除 → 查看历史报告并导出 JSON 或 CSV。
+**页面**：导入日志 → 查看总览统计与状态码分布 → 在告警列表按级别、IP、规则或路径筛选 → 点开证据按需回查原始事件 → 分诊/确认/排除 → 查看历史报告（可删除）并导出 JSON 或 CSV。
 
 **命令行**：
 
 ```powershell
 npm run verify        # 一键验证：先跑测试，再跑评价
-npm test              # 45 个测试：解析、去重、时间窗口、证据关联、实验约定、CSV 防护、告警筛选、HTTP 写入守卫、原子写、错误分类
+npm test              # 55 个测试：解析、去重、时间窗口、证据关联、实验约定、CSV 防护、告警筛选、HTTP 写入守卫、原子写、历史删除与按需回查、保留上限、报告 CLI、错误分类
 npm run eval          # 回放合成数据，输出会话级评价与混淆矩阵
 npm run experiment    # 双版各 3 轮，产物写入本机 data/experiments/（不入库）
+npm run report -- .\access.log        # 单文件 CLI：输出 Markdown 审计摘要（加 --json 输出机器可读报告）
 ```
 
 `npm run verify` 是提交前应跑的完整校验，等价于依次执行 `npm test` 与 `npm run eval`。
@@ -91,8 +93,8 @@ npm run experiment    # 双版各 3 轮，产物写入本机 data/experiments/�
 src/analysis/     日志解析、规则检测、统计与证据关联
 src/server/       本地 HTTP 接口、报告存储、人工处置
 public/           页面、交互与可单测的纯逻辑（csv.js 导出、filters.js 筛选）
-tests/            回归测试（45 项）
-scripts/          合成数据的会话级评价脚本
+tests/            回归测试（55 项）
+scripts/          合成数据评价脚本与单文件报告 CLI（report.js）
 fixtures/         固定合成情境、外部批准清单和实验约定
 docs/             契约、评价、讲解、实验与交付材料
 evidence/         已固化的一次真实运行逐次记录、执行状态与成本表
@@ -101,7 +103,7 @@ data/             运行时生成的本地报告（不纳入 Git）
 
 ## 验证结果
 
-`npm test` **45/45 通过**，`npm run eval` 与 `npm run experiment` 正常。一次真实运行（8 个合成会话／94 条记录，测试分区）的结果：
+`npm test` **55/55 通过**，`npm run eval` 与 `npm run experiment` 正常。一次真实运行（8 个合成会话／94 条记录，测试分区）的结果：
 
 | 版本 | TP | FP | FN | TN | Precision | Recall | FPR | 待复核 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

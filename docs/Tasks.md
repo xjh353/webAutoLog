@@ -14,7 +14,8 @@
 | T-06 | 项目级 Harness、ADR 与阶段计划；依赖 T-01 至 T-05 | [材料索引](材料索引.md)、根目录 `AGENTS.md`、[ADR-0001](adr/0001-offline-audit-architecture.md)、[ADR-0002](adr/0002-approved-load-experiment.md)、[Global](Global.md)、[Plan](Plan.md)、[课程要求对照与四项量规自评](课程要求对照.md) | 已完成文档整理 |
 | T-07 | 伙伴独立复现与对抗；依赖 T-05、T-06 | 伙伴按[交接说明](experiment.md)与[复核模板](peer-review.md)（交接包四件、20 分钟安排、伙伴三句话、两种完成标准）实际运行，保存自己的结果目录、范围说明与签署 | 待伙伴执行，负责人待确定；模板已备齐，空白栏一律不代填 |
 | T-08 | 真实业务校准与治理；依赖授权样本和业务方 | 独立会话标签、阈值与批准清单责任、权限/存储评估、人工结论 | 未启动，负责人待确定 |
-| T-09 | 增量迭代 1：本机写入面加固与告警筛选；依赖 T-04 | `src/server/server.js`（Host/Origin/Content-Type 校验、原子写、报告锁、安全响应头）、`public/filters.js` 与页面三个筛选器；`tests/http-guard.test.js`、`tests/filters.test.js`；[增量交付记录](增量交付记录.md)；运行 `npm test` | 已完成（45/45 通过） |
+| T-09 | 增量迭代 1：本机写入面加固与告警筛选；依赖 T-04 | `src/server/server.js`（Host/Origin/Content-Type 校验、原子写、报告锁、安全响应头）、`public/filters.js` 与页面三个筛选器；`tests/http-guard.test.js`、`tests/filters.test.js`；[增量交付记录](增量交付记录.md)；运行 `npm test` | 已完成（增量 01，45/45 通过） |
+| T-10 | 增量迭代 2：`data/` 保留上限与删除入口、历史详情按需加载、单文件报告 CLI；依赖 T-09 | `src/core/constants.js`（`MAX_REPORTS = 200`）、`src/server/server.js`（`DELETE /api/history/{id}`、`?view=light`、`/events`、保存时淘汰最旧）、`public/app.js` 与 `public/style.css`（历史删除按钮、证据按需回查）、`scripts/report.js` 与 `package.json` 的 `report` 脚本；`tests/history-ops.test.js`、`tests/report-cli.test.js`；[增量交付记录](增量交付记录.md)；运行 `npm test`、`npm run eval` | 已完成（增量 02，55/55 通过） |
 
 ## 本机核对命令
 
