@@ -29,7 +29,7 @@ function renderMarkdown(report) {
   const { summary, statusGroups, topIps, alerts, rejected } = report;
   const lines = [];
   lines.push('# Web 日志审计报告', '');
-  lines.push(`- 文件：\`${String(report.filename).replace(/\`/g, "'")}\``);
+  lines.push(`- 文件：\`${String(report.filename).replace(/`/g, "'")}\``);
   lines.push(`- 数据集 ID：\`${report.datasetId}\``);
   lines.push(`- 规则版本：${report.ruleVersion}（策略 ${report.strategy}）`);
   lines.push(`- 有效请求：${summary.total} 条${summary.from ? `（${summary.from} ~ ${summary.to}）` : ''}`);
