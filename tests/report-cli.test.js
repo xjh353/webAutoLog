@@ -1,0 +1,97 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { toJson, renderMarkdown } = require('../scripts/report');
+
+const SCRIPT = path.join(__dirname, '..', 'scripts', 'report.js');
+
+function loginBurstLog() {
+  const rows = [];
+  for (let i = 0; i < 6; i++) {
+    const second = String(i * 5).padStart(2, '0');
+    rows.push(`203.0.113.9 - - [04/Nov/2026:10:05:${second} +0800] "POST /login HTTP/1.1" 401 12 "-" "curl/8.0"`);
+  }
+  rows.push('这是一行无法解析的内容');
+  return `${rows.join('\n')}\n`;
+}
+
+function withLog(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wgal-report-'));
+  const file = path.join(dir, 'login-burst.log');
+  fs.writeFileSync(file, loginBurstLog());
+  try { return fn(file, dir); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+const run = args => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+
+test('report CLI 默认输出 Markdown 摘要：含规则名、计数与隔离行', () => {
+  withLog(file => {
+    const result = run([file]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^# Web 日志审计报告/);
+    assert.match(result.stdout, /- 有效请求：6 条/);
+    assert.match(result.stdout, /- 隔离行：1 行/);
+    assert.match(result.stdout, /- 告警：1 条（高危 1 条）/);
+    assert.match(result.stdout, /登录失败激增/);
+    assert.match(result.stdout, /\| 1 \| 高危 \| 登录失败激增 \| 203\.0\.113\.9 \|/);
+    assert.match(result.stdout, /## 隔离行（1 行/);
+  });
+});
+
+test('report CLI --json 输出可解析 JSON：含摘要与告警但剔除 events 明细', () => {
+  withLog(file => {
+    const result = run([file, '--json']);
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.summary.total, 6);
+    assert.equal(report.summary.invalidCount, 1);
+    assert.equal(report.alerts.length, 1);
+    assert.equal(report.alerts[0].ruleId, 'login_failure');
+    assert.equal(report.eventCount, 6);
+    assert.equal('events' in report, false, 'JSON 不应重复输出事件明细');
+    assert.equal(report.rejected.length, 1);
+  });
+});
+
+test('report CLI 缺少参数、文件不存在或超过大小上限时给出中文提示并以非 0 退出', () => {
+  const usage = run([]);
+  assert.notEqual(usage.status, 0);
+  assert.match(usage.stderr, /用法/);
+  const help = run(['--help']);
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /用法/);
+  const missing = run([path.join(os.tmpdir(), 'wgal-不存在的日志.log')]);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /无法读取文件/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wgal-big-'));
+  try {
+    const big = path.join(dir, 'big.log');
+    const fd = fs.openSync(big, 'w');
+    fs.ftruncateSync(fd, 10 * 1024 * 1024 + 1);
+    fs.closeSync(fd);
+    const over = run([big]);
+    assert.notEqual(over.status, 0);
+    assert.match(over.stderr, /10 MB/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('renderMarkdown 转义表格单元格里的竖线与换行，toJson 不修改原报告', () => {
+  const report = {
+    id: 'x', datasetId: 'd', ruleVersion: 'P2-R1', strategy: 'baseline', filename: 'a|b.log', createdAt: '2026-11-04T02:05:00.000Z',
+    summary: { total: 1, uniqueIps: 1, alertCount: 1, highCount: 0, errorRate: 0, invalidCount: 0, from: 't', to: 't' },
+    statusGroups: { success: 1, redirect: 0, clientError: 0, serverError: 0 },
+    topIps: [{ ip: '198.51.100.1', requests: 1, errors: 0, alerts: 1 }],
+    alerts: [{ ruleId: 'r', rule: '规则|名称', severity: 'low', ip: '198.51.100.1', time: 't', status: 200, evidence: '第一行\n第二|行', eventIds: ['e1'] }],
+    rejected: [], events: [{ eventId: 'e1' }], timeline: [], suppressed: [], invalidLines: [],
+  };
+  const markdown = renderMarkdown(report);
+  assert.match(markdown, /规则\\\|名称/);
+  assert.match(markdown, /第一行 第二\\\|行/);
+  const json = toJson(report);
+  assert.equal(json.eventCount, 1);
+  assert.equal('events' in json, false);
+  assert.equal(report.events.length, 1, '原报告对象不应被改动');
+});

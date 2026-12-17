@@ -2,10 +2,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+// 各测试文件并行执行，写接口用例用独立数据目录，避免互相计数干扰。
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'wgal-http-guard-'));
+process.env.WEB_LOG_AUDIT_DATA_DIR = DATA;
 const { server, demoLog } = require('../src/server/server');
-
-const DATA = path.join(__dirname, '..', 'data');
+test.after(() => fs.rmSync(DATA, { recursive: true, force: true }));
 
 function listen() {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
