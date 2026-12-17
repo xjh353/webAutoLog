@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// 单文件命令行入口：不进浏览器、不写 data/，直接把一份日志的审计结论打到标准输出。
+// 与网页共用同一套 analyze()，因此规则版本、证据关联与隔离口径与界面一致。
+const fs = require('node:fs');
+const path = require('node:path');
+const { analyze } = require('../src/analysis/analyzer');
+const { InputError } = require('../src/core/errors');
+
+const MAX_BYTES = 10 * 1024 * 1024;
+const USAGE = [
+  '用法：node scripts/report.js <日志文件> [--json]',
+  '',
+  '不进浏览器、不写 data/，直接分析一份日志并输出审计结论：',
+  '  <日志文件>   Nginx/Apache Common 或 Combined 日志，或 JSON Lines（≤10 MB、≤100,000 行）',
+  '  --json       输出机器可读的 JSON（不含 events 明细，事件数见 eventCount）',
+].join('\n');
+
+function cell(value, max = 120) {
+  let text = String(value ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+  if (text.length > max) text = `${text.slice(0, max - 1)}…`;
+  return text;
+}
+
+function severityLabel(level) {
+  return level === 'high' ? '高危' : level === 'medium' ? '中危' : String(level);
+}
+
+function renderMarkdown(report) {
+  const { summary, statusGroups, topIps, alerts, rejected } = report;
+  const lines = [];
+  lines.push('# Web 日志审计报告', '');
+  lines.push(`- 文件：\`${String(report.filename).replace(/\`/g, "'")}\``);
+  lines.push(`- 数据集 ID：\`${report.datasetId}\``);
+  lines.push(`- 规则版本：${report.ruleVersion}（策略 ${report.strategy}）`);
+  lines.push(`- 有效请求：${summary.total} 条${summary.from ? `（${summary.from} ~ ${summary.to}）` : ''}`);
+  lines.push(`- 隔离行：${summary.invalidCount} 行`);
+  lines.push(`- 独立来源：${summary.uniqueIps} 个`);
+  lines.push(`- 告警：${summary.alertCount} 条（高危 ${summary.highCount} 条）`);
+  lines.push(`- 错误请求占比：${summary.errorRate}%`, '');
+
+  lines.push('## 状态码分布', '', '| 分组 | 数量 |', '| --- | ---: |');
+  lines.push(`| 2xx 成功 | ${statusGroups.success} |`, `| 3xx 跳转 | ${statusGroups.redirect} |`,
+    `| 4xx 客户端错误 | ${statusGroups.clientError} |`, `| 5xx 服务端错误 | ${statusGroups.serverError} |`, '');
+
+  lines.push('## 重点来源 IP（前 5）', '', '| 来源 IP | 请求数 | 错误数 | 告警数 |', '| --- | ---: | ---: | ---: |');
+  for (const ip of topIps.slice(0, 5)) lines.push(`| ${cell(ip.ip)} | ${ip.requests} | ${ip.errors} | ${ip.alerts} |`);
+  if (!topIps.length) lines.push('| — | 0 | 0 | 0 |');
+  lines.push('');
+
+  lines.push(`## 告警列表（${alerts.length} 条）`, '');
+  if (alerts.length) {
+    lines.push('| # | 级别 | 规则 | 来源 IP | 时间（UTC） | 响应 | 证据 | 事件 ID |', '| ---: | --- | --- | --- | --- | ---: | --- | --- |');
+    alerts.forEach((alert, index) => {
+      const ids = (alert.eventIds || []).slice(0, 3).join(', ') + ((alert.eventIds || []).length > 3 ? ' …' : '');
+      lines.push(`| ${index + 1} | ${severityLabel(alert.severity)} | ${cell(alert.rule)} | ${cell(alert.ip)} | ${cell(alert.time)} | ${alert.status} | ${cell(alert.evidence)} | ${cell(ids, 80)} |`);
+    });
+  } else {
+    lines.push('未命中任何规则。');
+  }
+  lines.push('');
+
+  if (rejected.length) {
+    lines.push(`## 隔离行（${rejected.length} 行，最多展示前 10 行）`, '');
+    for (const item of rejected.slice(0, 10)) lines.push(`- 第 ${item.line} 行 · ${cell(item.reason)}：\`${cell(item.raw, 160)}\``);
+    lines.push('');
+  }
+  return `${lines.join('\n')}`;
+}
+
+// JSON 输出保留报告全部字段，但不重复塞进 events 明细致使输出与输入同量级。
+function toJson(report) {
+  const { events, ...rest } = report;
+  return { ...rest, eventCount: events.length };
+}
+
+function main(argv) {
+  const args = argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) { process.stdout.write(`${USAGE}\n`); return 0; }
+  const json = args.includes('--json');
+  const targets = args.filter(item => !item.startsWith('-'));
+  if (!targets.length) { process.stderr.write(`${USAGE}\n`); return 1; }
+  const target = targets[0];
+  let stat;
+  try { stat = fs.statSync(target); } catch { process.stderr.write(`无法读取文件：${target}\n`); return 1; }
+  if (!stat.isFile()) { process.stderr.write(`不是普通文件：${target}\n`); return 1; }
+  if (stat.size > MAX_BYTES) { process.stderr.write('文件超过 10 MB 上限\n'); return 1; }
+  let report;
+  try {
+    report = analyze(fs.readFileSync(target, 'utf8'), path.basename(target));
+  } catch (error) {
+    if (error instanceof InputError) { process.stderr.write(`分析失败：${error.message}\n`); return 1; }
+    throw error;
+  }
+  process.stdout.write(json ? `${JSON.stringify(toJson(report), null, 2)}\n` : renderMarkdown(report));
+  return 0;
+}
+
+if (require.main === module) process.exitCode = main(process.argv);
+module.exports = { renderMarkdown, toJson, USAGE };
