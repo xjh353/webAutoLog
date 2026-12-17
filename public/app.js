@@ -3,6 +3,7 @@ let report = null;
 let view = 'overview';
 let history = [];
 let visibleAlerts = 100;
+let eventCache = new Map();
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -15,6 +16,19 @@ const DISPOSITION_LABEL = { NEW: '待分诊', TRIAGED: '已分诊', CONFIRMED: '
 
 function formatTime(value) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '时间未知';
+}
+
+// 事件原文默认不进内存：刚分析完的报告事件都在手上，直接入缓存；从历史打开的轻量报告再按事件 ID 增量回查。
+function rememberEvents(events) {
+  for (const event of events || []) eventCache.set(event.eventId, event);
+}
+
+async function loadEventsByIds(ids) {
+  const missing = ids.filter(id => !eventCache.has(id));
+  if (!missing.length) return;
+  const data = await api(`/api/history/${report.id}/events?ids=${encodeURIComponent(missing.join(','))}`);
+  for (const event of data.events || []) eventCache.set(event.eventId, event);
+  for (const id of data.missing || []) eventCache.set(id, null);
 }
 
 // 规则下拉跟着当前报告刷新，但保留用户已选的规则，避免重新分析后筛选条件莫名失效。
@@ -58,7 +72,9 @@ function setView(next) {
 function renderReport() {
   if (!report) return;
   visibleAlerts = 100;
-  const { summary, statusGroups, timeline, topIps, alerts } = report;
+  eventCache = new Map();
+  rememberEvents(report.events);
+  const { summary, statusGroups, timeline, topIps } = report;
   $('report-filename').textContent = report.filename;
   $('report-time').textContent = formatTime(report.createdAt);
   $('metric-total').textContent = summary.total.toLocaleString();
@@ -105,8 +121,9 @@ function renderReport() {
   ];
   for (const [icon, title, desc] of findingData) { const row = el('div', 'finding'); const box = el('div', 'finding-icon', icon); const body = el('div'); body.append(el('strong', '', title), el('p', '', desc)); row.append(box, body); findings.append(row); }
   if (report.rejected?.length) {
+    const rejectedTotal = report.rejectedTotal ?? report.rejected.length;
     const details = el('details', 'evidence-details');
-    details.append(el('summary', '', `查看隔离记录（共 ${report.rejected.length} 行，展示前 20 行）`));
+    details.append(el('summary', '', `查看隔离记录（共 ${rejectedTotal} 行，展示前 20 行）`));
     const sample = report.rejected.slice(0, 20).map(item => `第 ${item.line} 行 · ${item.reason}\n${item.raw}`);
     details.append(el('pre', '', sample.join('\n\n')));
     findings.append(details);
@@ -120,7 +137,6 @@ function renderReport() {
 
 function renderAlerts() {
   const body = $('alerts-body'); body.replaceChildren();
-  const eventById = new Map((report?.events || []).map(event => [event.eventId, event]));
   const rows = AlertFilter.filterAlerts(report?.alerts, {
     severity: $('severity-filter').value, status: $('status-filter').value,
     rule: $('rule-filter').value, query: $('alert-search').value,
@@ -132,10 +148,18 @@ function renderAlerts() {
     if (alert.eventIds?.length) {
       const details = el('details', 'evidence-details');
       details.append(el('summary', '', `查看原始证据（${alert.eventIds.length} 条）`));
-      details.addEventListener('toggle', () => {
+      details.addEventListener('toggle', async () => {
         if (!details.open || details.dataset.loaded) return;
+        details.dataset.loaded = 'loading';
+        try {
+          await loadEventsByIds(alert.eventIds);
+        } catch (error) {
+          details.dataset.loaded = '';
+          message(`证据回查失败：${error.message}`, true);
+          return;
+        }
         const lines = alert.eventIds.map(id => {
-          const event = eventById.get(id);
+          const event = eventCache.get(id);
           return event ? `第 ${event.line} 行 · ${id}\n${event.raw}` : `${id} · 原始记录缺失`;
         });
         details.append(el('pre', '', lines.join('\n\n')));
@@ -180,6 +204,7 @@ async function reviewAlert(alert, status) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status, actor: actor.trim(), reason: reason.trim() }),
     });
+    rememberEvents(report.events);
     message('处置已记录。');
     renderAlerts();
   } catch (error) { message(error.message, true); }
@@ -190,11 +215,27 @@ async function loadHistory() {
   const list = $('history-list'); list.replaceChildren();
   if (!history.length) { list.append(el('div', 'muted', '暂无分析记录。导入日志后会保存在这里。')); return; }
   for (const item of history) {
-    const button = el('button', 'history-item'); const info = el('div');
+    const row = el('div', 'history-item');
+    const open = el('button', 'history-open'); const info = el('div');
     info.append(el('strong', '', item.filename), el('small', '', `${formatTime(item.createdAt)} · ${item.summary.total} 次请求 · ${item.summary.uniqueIps} 个来源 IP`));
-    button.append(info, el('span', '', `${item.summary.alertCount} 条告警  →`));
-    button.addEventListener('click', async () => { try { report = await api(`/api/history/${item.id}`); renderReport(); } catch (error) { message(error.message, true); } });
-    list.append(button);
+    open.append(info, el('span', '', `${item.summary.alertCount} 条告警  →`));
+    open.addEventListener('click', async () => {
+      try { report = await api(`/api/history/${item.id}?view=light`); renderReport(); }
+      catch (error) { message(error.message, true); }
+    });
+    const remove = el('button', 'history-delete', '删除');
+    remove.title = '删除这份保存在本机的报告';
+    remove.addEventListener('click', async () => {
+      if (!confirm(`确定删除本机报告「${item.filename}」？删除后不可恢复。`)) return;
+      try {
+        await api(`/api/history/${item.id}`, { method: 'DELETE' });
+        if (report?.id === item.id) { report = null; $('report').hidden = true; $('nav-alert-count').textContent = '0'; }
+        message('报告已删除。');
+        await loadHistory();
+      } catch (error) { message(error.message, true); }
+    });
+    row.append(open, remove);
+    list.append(row);
   }
 }
 
@@ -211,11 +252,17 @@ async function handleFile(file) {
   await analyzeText(await file.text(), file.name);
 }
 
-function download(format) {
+async function download(format) {
   if (!report) return message('请先导入日志。', true);
   let content, type;
-  if (format === 'json') { content = JSON.stringify(report, null, 2); type = 'application/json'; }
-  else {
+  if (format === 'json') {
+    // 轻量报告不含事件原文；导出 JSON 前重新取一次完整报告，保证导出覆盖全部事件。
+    try {
+      const full = report.light ? await api(`/api/history/${report.id}`) : report;
+      content = JSON.stringify(full, null, 2);
+    } catch (error) { return message(`导出失败：${error.message}`, true); }
+    type = 'application/json';
+  } else {
     const columns = ['severity', 'rule', 'ruleVersion', 'time', 'ip', 'method', 'path', 'status', 'count', 'eventIds', 'disposition', 'evidence', 'advice'];
     content = CsvExport.toCsv(columns, report.alerts);
     type = 'text/csv';
