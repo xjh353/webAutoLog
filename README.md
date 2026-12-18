@@ -5,15 +5,15 @@
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 ![零运行依赖](https://img.shields.io/badge/依赖-零第三方-4c1)
 ![范围](https://img.shields.io/badge/运行-本机离线-blue)
-![测试](https://img.shields.io/badge/测试-55%2F55%20通过-brightgreen)
+![测试](https://img.shields.io/badge/测试-59%2F59%20通过-brightgreen)
 
 ## 能做什么
 
 - **多格式导入**：JSONL、Nginx/Apache Common 与 Combined；时间统一 UTC，坏行与重复 ID 显式隔离而非静默丢弃。
 - **可回查的证据链**：告警带 `eventIds`、规则版本与分组依据，能从一条告警回溯到原始日志行。
-- **规则检测**：5 类单条请求规则 + 4 类滚动 60 秒窗口规则，覆盖注入特征、路径探测、登录失败与异常状态码。
-- **人工处置闭环**：`NEW → TRIAGED → CONFIRMED/DISMISSED → CLOSED`，每步记录操作人、理由与前后状态；告警列表可按级别、处置状态、规则与关键词（IP/路径/证据/事件 ID）组合筛选。
-- **可重复评价**：固定合成会话 + 双版本实验（P2-R1 默认 / P2-R2 获批压测候选），会话级 TP/FP/FN/TN 与逐次记录。
+- **规则检测**：5 类单条请求规则 + 4 类滚动 60 秒窗口规则，覆盖注入特征、路径探测、登录失败与异常状态码；登录路径按路径段匹配（`/authors`、`/oauth/callback` 不再误报）。
+- **人工处置闭环**：`NEW → TRIAGED → CONFIRMED/DISMISSED → CLOSED`，每步记录操作人、理由与前后状态；告警列表可按级别、处置状态、规则与关键词（IP/路径/证据/事件 ID）组合筛选；被批准清单抑制的候选告警单独列出规则、来源、理由与事件 ID。
+- **可重复评价**：固定合成会话 + 双版本实验（P2-R3 默认 / P2-R4 获批压测候选），会话级 TP/FP/FN/TN 与逐次记录。
 - **本机安全**：仅监听 `127.0.0.1`，不发送日志到外部；写接口（含删除）校验 Host、Origin 与 `application/json`，报告原子写入并以 CSP/`nosniff`/`frame-ancestors` 收窄页面能力；导出覆盖完整告警，CSV 做公式注入防护。
 - **存储与加载可控**：网页打开历史报告只拉取摘要视图（`?view=light`），事件原文按告警证据按需回查；历史报告可在页面删除，`data/` 最多保留 200 份（超出按创建时间淘汰最旧）；`npm run report <日志文件>` 可不进浏览器直接出 Markdown/JSON 审计结论。
 
@@ -55,7 +55,7 @@ npm start
 
 ```powershell
 npm run verify        # 一键验证：先跑测试，再跑评价
-npm test              # 55 个测试：解析、去重、时间窗口、证据关联、实验约定、CSV 防护、告警筛选、HTTP 写入守卫、原子写、历史删除与按需回查、保留上限、报告 CLI、错误分类
+npm test              # 59 个测试：解析、去重、时间窗口、证据关联、实验约定、CSV 防护、告警筛选、HTTP 写入守卫、原子写、历史删除与按需回查、保留上限、报告 CLI、登录路径收窄、错误分类
 npm run eval          # 回放合成数据，输出会话级评价与混淆矩阵
 npm run experiment    # 双版各 3 轮，产物写入本机 data/experiments/（不入库）
 npm run report -- .\access.log        # 单文件 CLI：输出 Markdown 审计摘要（加 --json 输出机器可读报告）
@@ -93,7 +93,7 @@ npm run report -- .\access.log        # 单文件 CLI：输出 Markdown 审计�
 src/analysis/     日志解析、规则检测、统计与证据关联
 src/server/       本地 HTTP 接口、报告存储、人工处置
 public/           页面、交互与可单测的纯逻辑（csv.js 导出、filters.js 筛选）
-tests/            回归测试（55 项）
+tests/            回归测试（59 项）
 scripts/          合成数据评价脚本与单文件报告 CLI（report.js）
 fixtures/         固定合成情境、外部批准清单和实验约定
 docs/             契约、评价、讲解、实验与交付材料
@@ -103,14 +103,14 @@ data/             运行时生成的本地报告（不纳入 Git）
 
 ## 验证结果
 
-`npm test` **55/55 通过**，`npm run eval` 与 `npm run experiment` 正常。一次真实运行（8 个合成会话／94 条记录，测试分区）的结果：
+`npm test` **59/59 通过**，`npm run eval` 与 `npm run experiment` 正常。一次真实运行（8 个合成会话／94 条记录，测试分区）的结果（固化为 2026-11-12 的 `P2-R1` / `P2-R2` 标签；当前代码的 `P2-R3` / `P2-R4` 仅收窄登录路径匹配，重跑计数一致）：
 
 | 版本 | TP | FP | FN | TN | Precision | Recall | FPR | 待复核 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| P2-R1 固定规则（默认） | 2 | 1 | 0 | 1 | 66.7% | 100% | 50% | 3 |
+| P2-R1 固定规则（当时默认） | 2 | 1 | 0 | 1 | 66.7% | 100% | 50% | 3 |
 | P2-R2 获批压测候选 | 2 | 0 | 0 | 2 | 100% | 100% | 0% | 2 |
 
-**当前决定**：保留 P2-R1 为网页默认，P2-R2 列为"值得用独立真实样本继续验证"；不宣称候选更快或真实业务准确率提升。逐次耗时、证据链、成本与边界见[运行证据](evidence/README.md)、[评价记录](docs/evaluation.md)与[选择说明](docs/decision.md)。
+**当前决定**：保留 P2-R3 固定规则为网页默认；P2-R4（P2-R3 + 获批压测清单抑制，思路同 P2-R2）列为"值得用独立真实样本继续验证"；不宣称候选更快或真实业务准确率提升。逐次耗时、证据链、成本与边界见[运行证据](evidence/README.md)、[评价记录](docs/evaluation.md)与[选择说明](docs/decision.md)。
 
 ## 文档导航
 
