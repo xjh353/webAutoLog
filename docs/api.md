@@ -24,7 +24,7 @@
 {"filename":"access.jsonl","text":"{\"event_id\":\"e-1\",\"event_time\":\"2026-11-04T02:00:00Z\",\"route\":\"/home\",\"status\":200}"}
 ```
 
-成功时返回完整报告，包含 `id`（本次运行 ID）、`datasetId`（输入内容哈希的短值）、`ruleVersion`、`summary`、`events`、`rejected`、`alerts` 和 `suppressed`。默认网页使用 P2-R1。分析失败或没有有效日志时返回错误对象 `{ "error": "原因" }`；请求体上限为 10 MB，单份日志最多 100,000 行。
+成功时返回完整报告，包含 `id`（本次运行 ID）、`datasetId`（输入内容哈希的短值）、`ruleVersion`、`summary`、`events`、`rejected`、`alerts` 和 `suppressed`。默认网页使用 P2-R3（登录路径按路径段匹配，见[规则卡](rules.md)）；`suppressed` 记录被外部批准清单抑制的候选告警，页面「异常事件」页单独列出规则、服务/会话、时间、理由与事件 ID，不计入告警数。分析失败或没有有效日志时返回错误对象 `{ "error": "原因" }`；请求体上限为 10 MB，单份日志最多 100,000 行。
 
 `GET /api/demo` 返回示例文件名和日志文本，可直接作为分析接口的输入。
 
