@@ -119,6 +119,7 @@ function renderReport() {
     ['◎', `${summary.uniqueIps} 个独立来源`, '结合重点来源 IP 查看集中访问和错误请求。'],
     ['▤', `${summary.invalidCount} 行未解析`, summary.invalidCount ? `行号：${report.invalidLines.join('、')}${summary.invalidCount > 20 ? '…' : ''}` : '全部非空日志行均已成功解析。'],
   ];
+  if (report.suppressed?.length) findingData.push(['⊘', `${report.suppressed.length} 条候选被抑制`, '因外部批准清单等原因未计入告警，可在「异常事件」页查看理由与事件 ID。']);
   for (const [icon, title, desc] of findingData) { const row = el('div', 'finding'); const box = el('div', 'finding-icon', icon); const body = el('div'); body.append(el('strong', '', title), el('p', '', desc)); row.append(box, body); findings.append(row); }
   if (report.rejected?.length) {
     const rejectedTotal = report.rejectedTotal ?? report.rejected.length;
@@ -186,12 +187,40 @@ function renderAlerts() {
     tr.append(level, rule, el('td', '', alert.ip), el('td', '', formatTime(alert.time)), el('td', '', String(alert.status)), review); body.append(tr);
   }
   $('alerts-empty').hidden = rows.length > 0;
+  renderSuppressed();
   const counts = AlertFilter.dispositionCounts(report?.alerts);
   const more = $('more-alerts');
   more.hidden = !report;
   more.textContent = rows.length > visibleAlerts
     ? `已显示 ${visibleAlerts} / ${rows.length} 条 · 显示更多`
     : `已显示 ${rows.length} 条（全部 ${counts.all} 条 · 待分诊 ${counts.NEW} 条）`;
+}
+
+// 被抑制的候选（如获批压测）单独展示：不计入告警数，但保留规则、来源、理由与事件 ID 供复核。
+function renderSuppressed() {
+  const panel = $('suppressed-panel');
+  const items = report?.suppressed || [];
+  panel.hidden = !items.length;
+  if (!items.length) { panel.replaceChildren(); return; }
+  const head = el('tr');
+  for (const label of ['规则', '服务 / 会话', '时间', '原因', '事件 ID']) head.append(el('th', '', label));
+  const body = el('tbody');
+  for (const item of items) {
+    const tr = el('tr');
+    const ids = item.eventIds || [];
+    const scope = [item.service, item.sessionId].filter(Boolean).join(' / ') || '—';
+    const trace = ids.length ? `${ids.length} 条 · ${ids.slice(0, 3).join(', ')}${ids.length > 3 ? '…' : ''}` : '—';
+    tr.append(el('td', '', item.ruleId || '—'), el('td', '', scope), el('td', '', formatTime(item.time)),
+      el('td', '', item.reason || '—'), el('td', 'trace', trace));
+    body.append(tr);
+  }
+  const table = el('table'); const thead = el('thead'); thead.append(head); table.append(thead, body);
+  const wrap = el('div', 'table-wrap'); wrap.append(table);
+  panel.replaceChildren(
+    el('h3', 'suppressed-title', `已抑制的候选告警（${items.length} 条）`),
+    el('p', 'suppressed-note', '这些候选未计入告警数，保留理由与事件 ID 供人工复核。'),
+    wrap,
+  );
 }
 
 async function reviewAlert(alert, status) {
