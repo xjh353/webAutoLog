@@ -1,0 +1,30 @@
+{
+  "ruleVersion": "P2-R3",
+  "note": "登录路径匹配的固定回归样本：match 为应收录为登录尝试的路径段，noMatch 为 P2-R1/P2-R2 子串正则会误伤、P2-R3 起不再命中的路径。",
+  "match": [
+    "/login",
+    "/login?next=/home",
+    "/Login",
+    "/user/login",
+    "/login/",
+    "/api/v1/signin",
+    "/signin#form",
+    "/sign-in",
+    "/log-in",
+    "/auth/login",
+    "/api/auth/session",
+    "/authenticate",
+    "/login.php"
+  ],
+  "noMatch": [
+    "/authors",
+    "/authors/42",
+    "/oauth/callback",
+    "/oauth/authorize",
+    "/authentic",
+    "/login-help",
+    "/api/login-history",
+    "/blog/signin-guide",
+    "/"
+  ]
+}
