@@ -17,6 +17,7 @@
 | T-09 | 增量迭代 1：本机写入面加固与告警筛选；依赖 T-04 | `src/server/server.js`（Host/Origin/Content-Type 校验、原子写、报告锁、安全响应头）、`public/filters.js` 与页面三个筛选器；`tests/http-guard.test.js`、`tests/filters.test.js`；[增量交付记录](增量交付记录.md)；运行 `npm test` | 已完成（增量 01，45/45 通过） |
 | T-10 | 增量迭代 2：`data/` 保留上限与删除入口、历史详情按需加载、单文件报告 CLI；依赖 T-09 | `src/core/constants.js`（`MAX_REPORTS = 200`）、`src/server/server.js`（`DELETE /api/history/{id}`、`?view=light`、`/events`、保存时淘汰最旧）、`public/app.js` 与 `public/style.css`（历史删除按钮、证据按需回查）、`scripts/report.js` 与 `package.json` 的 `report` 脚本；`tests/history-ops.test.js`、`tests/report-cli.test.js`；[增量交付记录](增量交付记录.md)；运行 `npm test`、`npm run eval` | 已完成（增量 02，55/55 通过） |
 | T-11 | 增量迭代 3：登录路径匹配收窄、`suppressed` 页面可见、规则版本升 P2-R3 / P2-R4；依赖 T-10 | `src/analysis/rules/window-rules.js`（`isLoginPath` 按路径段匹配）、`src/core/constants.js`（`P2-R3` / `P2-R4`）、`fixtures/login-path-cases.json`、`public/app.js` 与 `public/index.html`（已抑制候选面板）；`tests/login-path.test.js`；[规则卡](rules.md)、[评价记录](evaluation.md)；运行 `npm test`、`npm run eval` | 已完成（增量 03，59/59 通过；历史证据未改写） |
+| T-12 | 增量迭代 4：对抗样本集（编码绕过、大小写、多层编码、近形与已知缺口）与评价脚本逐规则 TP/FP 归因表；依赖 T-11 | `fixtures/adversarial-cases.json`（27 条单事件样本）、`tests/adversarial.test.js`（3 项）、`scripts/eval.js`（`attributeByRule` 与结果字段 `attribution`）、`tests/experiment.test.js`（归因断言）；[规则卡](rules.md)、[评价记录](evaluation.md)；运行 `npm test`、`npm run eval` | 已完成（增量 04，63/63 通过；规则代码与版本未变，仍 P2-R3 / P2-R4） |
 
 ## 本机核对命令
 
