@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { analyze } = require('../src/analysis/analyzer');
+const { WINDOW_RULES } = require('../src/analysis/rules/window-rules');
+const windowRuleName = id => (WINDOW_RULES.find(rule => rule.id === id) || {}).name || id;
 
 const ROOT = path.join(__dirname, '..');
 const CASES = path.join(ROOT, 'fixtures', 'experiment-cases.json');
@@ -37,6 +39,35 @@ function score(report, cases, split) {
     recall: TP + FN ? TP / (TP + FN) : null,
     fpr: FP + TN ? FP / (FP + TN) : null,
     reviewSessions: TP + FP };
+}
+
+// 逐规则归因：每条规则各自命中了哪些会话（按标签记为 TP / FP 会话），以及抑制了哪些会话。
+// 它只解释会话级计分的来源，不改变主指标口径，也不替代人工复核。
+function attributeByRule(report, cases, split) {
+  const targets = cases.filter(item => item.split === split);
+  const buckets = new Map();
+  const bucket = (ruleId, rule) => {
+    if (!buckets.has(ruleId)) buckets.set(ruleId, { ruleId, rule: rule || windowRuleName(ruleId), alerts: 0, TP: new Set(), FP: new Set(), suppressed: new Set() });
+    return buckets.get(ruleId);
+  };
+  for (const alert of report.alerts) {
+    // 告警的 eventIds 只落在某个会话里；属于另一个分区的告警不计入当前分区的归因。
+    const allHit = cases.filter(item => alert.eventIds.some(id => String(id).startsWith(`${item.id}-`)));
+    if (allHit.length && !allHit.some(item => item.split === split)) continue;
+    const entry = bucket(alert.ruleId, alert.rule);
+    entry.alerts++;
+    if (!allHit.length) entry.FP.add('(未归属到任一会话的告警)');
+    for (const item of allHit.filter(target => target.split === split)) {
+      (item.label === 'anomaly' ? entry.TP : entry.FP).add(item.id);
+    }
+  }
+  for (const item of report.suppressed) {
+    const entry = bucket(item.ruleId);
+    for (const session of targets.filter(target => target.id === item.sessionId)) entry.suppressed.add(session.id);
+  }
+  return [...buckets.values()].map(entry => ({ ruleId: entry.ruleId, rule: entry.rule,
+    alerts: entry.alerts, TP: [...entry.TP].sort(), FP: [...entry.FP].sort(), suppressed: [...entry.suppressed].sort() }))
+    .sort((a, b) => a.ruleId.localeCompare(b.ruleId));
 }
 
 function runExperiment({ save = false } = {}) {
@@ -74,6 +105,10 @@ function runExperiment({ save = false } = {}) {
     development: score(reports[strategy.name], cases, 'development'),
     test: score(reports[strategy.name], cases, 'test'),
   }]));
+  const attribution = Object.fromEntries(strategies.map(strategy => [strategy.name, {
+    development: attributeByRule(reports[strategy.name], cases, 'development'),
+    test: attributeByRule(reports[strategy.name], cases, 'test'),
+  }]));
   const trace = Object.fromEntries(strategies.map(strategy => {
     const report = reports[strategy.name];
     const ids = new Set(report.events.map(event => event.eventId));
@@ -94,7 +129,7 @@ function runExperiment({ save = false } = {}) {
     sourceHashes: Object.fromEntries(['src/analysis/analyzer.js', 'src/analysis/parser.js',
       'scripts/eval.js', 'fixtures/experiment-cases.json', 'fixtures/approved-load.json'].map(file =>
       [file, sha256(fs.readFileSync(path.join(ROOT, file)))])),
-    runs, scored, trace,
+    runs, scored, attribution, trace,
     decision: gatePassed && testB.FP < testA.FP ? '候选在此合成测试分区值得继续验证' : '当前证据不足以采用候选',
     limits: ['每个分区只有四个构造会话，指标不代表真实流量准确率',
       '计时仅包含同步分析，人工复核和开发耗时未测',
@@ -116,8 +151,8 @@ function runExperiment({ save = false } = {}) {
 if (require.main === module) {
   const result = runExperiment({ save: process.argv.includes('--save') });
   console.log(JSON.stringify({ input: result.input, runs: result.runs, scored: result.scored,
-    trace: result.trace, decision: result.decision, limits: result.limits,
+    attribution: result.attribution, trace: result.trace, decision: result.decision, limits: result.limits,
     outputDirectory: result.outputDirectory || null }, null, 2));
 }
 
-module.exports = { makeInput, score, runExperiment };
+module.exports = { makeInput, score, attributeByRule, runExperiment };

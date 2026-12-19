@@ -45,6 +45,22 @@ test('approval for one service does not suppress the same session in another ser
   assert.equal(report.alerts.find(item => item.ruleId === 'request_burst').eventIds[0], 'other-0');
 });
 
+test('逐规则归因表把会话级 TP/FP 定位到具体规则，并区分被抑制的候选', () => {
+  const result = runExperiment();
+  const byRule = (strategy, split) => Object.fromEntries(result.attribution[strategy][split].map(row => [row.ruleId, row]));
+  const baseTest = byRule('baseline', 'test');
+  assert.deepEqual(baseTest.request_burst.FP, ['test-load']);
+  assert.deepEqual(baseTest.request_burst.TP, []);
+  assert.deepEqual(baseTest.login_failure.TP, ['test-login']);
+  assert.deepEqual(baseTest.error_burst.TP, ['test-scan']);
+  const approvedTest = byRule('approved-load', 'test');
+  assert.deepEqual(approvedTest.request_burst.FP, []);
+  assert.deepEqual(approvedTest.request_burst.suppressed, ['test-load']);
+  // 逐规则 TP/FP 与主计分口径互相印证：测试分区的会话并集与 scored 计数一致。
+  assert.equal(new Set(result.attribution.baseline.test.flatMap(row => row.FP)).size, result.scored.baseline.test.FP);
+  assert.equal(new Set(result.attribution.baseline.test.flatMap(row => row.TP)).size, result.scored.baseline.test.TP);
+});
+
 test('plan freezes the comparison rules and records stopping, failure and status policy', () => {
   const fs = require('node:fs');
   const path = require('node:path');
