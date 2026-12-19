@@ -24,3 +24,15 @@
 | P2-R4 | 2026-12-18 | P2-R3 + 获批压测清单抑制，等同于把 P2-R2 的抑制规则叠加到 P2-R3 | 当前实验候选版本；重跑计数与 P2-R2 相同 |
 
 历史报告文件保存各自生成时的 `ruleVersion`，升级规则代码不会回写旧报告；`evidence/run-2026-11-12/` 中的 P2-R1 / P2-R2 记录保持原样。
+
+## 对抗样本与已知缺口
+
+`fixtures/adversarial-cases.json`（`ruleVersion: P2-R3`，共 27 条单事件样本）配合 `tests/adversarial.test.js` 逐条核对当前规则的实际表现，分三类：
+
+| 类别 | 条数 | 说明 |
+| --- | ---: | --- |
+| 应命中 | 16 | URL 编码（`..%2F`、`%3Cscript%3E`、`JaVaScRiPt%3A` 等）、大小写混合、双层编码（`decodePath` 解码两次）、`.env.bak.php` 双扩展名、扫描器 UA 大小写 |
+| 已知缺口（`gap: true`） | 7 | 当前规则**不产生告警**，测试显式断言保持现状以免悄悄变化：`UNION/**/SELECT` 注释拆分、三层编码、overlong UTF-8（`%c0%ae`）、`.env%00.txt`、`<svg/onload=>`、`/wp-login.php`、上传双写扩展名 `/uploads/shell.php.jpg` |
+| 良性近形 | 4 | `/authors/42`、`/api/authenticator/status`、`union-station`、`onerror-explained`，不应告警 |
+
+缺口是能力边界，不是“已覆盖”：要补其中某条，需按本页版本演进流程升规则版本（新的 `P2-R*`）、补固定样本并重跑评价，不在原版本上静默改正则。
