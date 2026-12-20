@@ -78,6 +78,26 @@ test('report CLI 缺少参数、文件不存在或超过大小上限时给出中
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('report CLI --explain 输出逐规则命中说明，--json --explain 附带 ruleExplanation', () => {
+  withLog((file) => {
+    const md = run([file, '--explain']);
+    assert.equal(md.status, 0, md.stderr);
+    assert.match(md.stdout, /## 逐规则命中说明/);
+    assert.match(md.stdout, /\| 登录失败激增 \| login_failure \| 高危 \| 1 \| 5 \|/);
+    const plain = run([file]);
+    assert.doesNotMatch(plain.stdout, /逐规则命中说明/, '未加 --explain 时不应输出该章节');
+
+    const json = run([file, '--json', '--explain']);
+    assert.equal(json.status, 0, json.stderr);
+    const parsed = JSON.parse(json.stdout);
+    assert.deepEqual(parsed.ruleExplanation, [
+      { ruleId: 'login_failure', rule: '登录失败激增', severity: 'high', alerts: 1, events: 5 },
+    ]);
+    const noExplain = JSON.parse(run([file, '--json']).stdout);
+    assert.equal('ruleExplanation' in noExplain, false);
+  });
+});
+
 test('renderMarkdown 转义表格单元格里的竖线与换行，toJson 不修改原报告', () => {
   const report = {
     id: 'x', datasetId: 'd', ruleVersion: 'P2-R1', strategy: 'baseline', filename: 'a|b.log', createdAt: '2026-11-04T02:05:00.000Z',

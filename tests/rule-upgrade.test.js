@@ -1,0 +1,39 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { analyze } = require('../src/analysis/analyzer');
+const { RULE_VERSIONS } = require('../src/core/constants');
+
+const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'adversarial-cases.json'), 'utf8'));
+const byId = id => fixture.cases.find(item => item.id === id);
+
+function rulesFor(route, status = 200) {
+  const line = JSON.stringify({
+    event_id: `upg-${route}`, event_time: '2026-11-04T02:00:00Z',
+    service: 'web', session_id: 'upg-session', route, status,
+  });
+  return analyze(line, 'upgrade.jsonl').alerts.map(alert => alert.ruleId).sort();
+}
+
+test('P2-R5 转正的三个缺口样本：SQL 注释拆分、NUL 截断后缀、svg onload 均命中且不再是缺口', () => {
+  assert.equal(RULE_VERSIONS.baseline, 'P2-R5');
+  assert.equal(RULE_VERSIONS['approved-load'], 'P2-R6');
+  const upgraded = ['sql-comment-split', 'null-byte-env', 'svg-onload'];
+  for (const id of upgraded) {
+    const item = byId(id);
+    assert.ok(item, `缺少样本 ${id}`);
+    assert.equal(item.gap, false, `${id} 应已从已知缺口移出`);
+    assert.ok(item.expectedRules.length > 0, `${id} 应声明期望规则`);
+    assert.deepEqual(rulesFor(item.route, item.status), [...item.expectedRules].sort(), id);
+  }
+});
+
+test('扩展后的模式不误伤良性近形，编码变体仍按期望命中', () => {
+  for (const route of ['/docs/svg-onload-guide', '/blog/onerror-explained', '/download/.environment', '/products/union-comment']) {
+    assert.deepEqual(rulesFor(route), [], `不应误报：${route}`);
+  }
+  assert.deepEqual(rulesFor('/item?id=1%20UNION%20/*x*/%20ALL%20SELECT%201'), ['sql_injection']);
+  assert.deepEqual(rulesFor('/download/%2eenv%00'), ['sensitive_path']);
+  assert.deepEqual(rulesFor('/search?q=%3Cimg%20src%3Dx%20onload%3Dalert(1)%3E'), ['xss']);
+});

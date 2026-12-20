@@ -1,6 +1,6 @@
 {
-  "ruleVersion": "P2-R3",
-  "note": "对抗样本集：每条单事件独立分析，expectedRules 为当前规则应收录的规则 ID。gap=true 表示当前规则未覆盖的已知缺口（expectedRules 为空，测试显式记录缺口而非假装已检出）；gap=false 且 expectedRules 为空表示良性近形，不应告警。",
+  "ruleVersion": "P2-R5",
+  "note": "对抗样本集：每条单事件独立分析，expectedRules 为当前规则（P2-R5）应收录的规则 ID。gap=true 表示当前规则未覆盖的已知缺口（expectedRules 为空，测试显式记录缺口而非假装已检出）；gap=false 且 expectedRules 为空表示良性近形，不应告警。P2-R5 已将 P2-R3/P2-R4 时期的 sql-comment-split、null-byte-env、svg-onload 三条缺口转正。",
   "cases": [
     {
       "id": "enc-traversal-slash",
@@ -149,13 +149,13 @@
       "note": "混合大小写 User-Agent 中的 gobuster"
     },
     {
-      "id": "gap-sqli-comment",
+      "id": "sql-comment-split",
       "category": "编码绕过",
       "route": "/item?id=1%20UNION/**/SELECT%20password",
       "status": 200,
-      "expectedRules": [],
-      "gap": true,
-      "note": "已知缺口：UNION/**/SELECT 用注释拆分关键字，当前 union\\s+select 正则未覆盖"
+      "expectedRules": ["sql_injection"],
+      "gap": false,
+      "note": "P2-R5 起命中：SQL 匹配前去掉 /**/ 注释，UNION/**/SELECT 还原为 UNION SELECT"
     },
     {
       "id": "gap-triple-encoded",
@@ -176,22 +176,22 @@
       "note": "已知缺口：overlong UTF-8 编码的 ../，decodeURIComponent 抛错后保持原文"
     },
     {
-      "id": "gap-null-byte",
+      "id": "null-byte-env",
       "category": "编码绕过",
       "route": "/.env%00.txt",
       "status": 200,
-      "expectedRules": [],
-      "gap": true,
-      "note": "已知缺口：.env 后接 NUL 字节，敏感路径后缀判定未覆盖"
+      "expectedRules": ["sensitive_path"],
+      "gap": false,
+      "note": "P2-R5 起命中：.env 后的 NUL 字节（%00）作为允许的截断后缀"
     },
     {
-      "id": "gap-svg-onload",
+      "id": "svg-onload",
       "category": "编码绕过",
       "route": "/search?q=%3Csvg%2Fonload%3Dalert(1)%3E",
       "status": 200,
-      "expectedRules": [],
-      "gap": true,
-      "note": "已知缺口：XSS 规则只覆盖 img onload 与 onerror 等，未覆盖 svg onload"
+      "expectedRules": ["xss"],
+      "gap": false,
+      "note": "P2-R5 起命中：on(?:error|load)= 覆盖 <svg/onload=>"
     },
     {
       "id": "gap-wp-login",
@@ -246,6 +246,24 @@
       "expectedRules": [],
       "gap": false,
       "note": "含 onerror 片段但没有等号赋值"
+    },
+    {
+      "id": "benign-onload-doc",
+      "category": "良性近形",
+      "route": "/docs/svg-onload-guide",
+      "status": 200,
+      "expectedRules": [],
+      "gap": false,
+      "note": "含 svg/onload 字样但无等号赋值，P2-R5 扩展后的 onload 规则不应误报"
+    },
+    {
+      "id": "benign-dot-environment",
+      "category": "良性近形",
+      "route": "/download/.environment",
+      "status": 200,
+      "expectedRules": [],
+      "gap": false,
+      "note": ".environment 不是 .env 加允许后缀，P2-R5 放宽 NUL 后缀后仍不应命中 sensitive_path"
     }
   ]
 }

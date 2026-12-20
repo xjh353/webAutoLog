@@ -25,7 +25,7 @@ test('approved context suppresses only the named session and records evidence', 
     })));
   const report = analyze(lines.join('\n'), 'context.jsonl',
     { strategy: 'approved-load', approvedLoadSessions: [{ service: 'web', sessionId: 'approved' }] });
-  assert.equal(report.ruleVersion, 'P2-R4');
+  assert.equal(report.ruleVersion, 'P2-R6');
   assert.deepEqual(report.suppressed.map(item => item.sessionId), ['approved']);
   assert.equal(report.suppressed[0].eventIds.length, 30);
   assert.equal(report.alerts.filter(item => item.ruleId === 'request_burst').length, 1);

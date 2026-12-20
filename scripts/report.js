@@ -8,11 +8,12 @@ const { InputError } = require('../src/core/errors');
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const USAGE = [
-  '用法：node scripts/report.js <日志文件> [--json]',
+  '用法：node scripts/report.js <日志文件> [--json] [--explain]',
   '',
   '不进浏览器、不写 data/，直接分析一份日志并输出审计结论：',
   '  <日志文件>   Nginx/Apache Common 或 Combined 日志，或 JSON Lines（≤10 MB、≤100,000 行）',
   '  --json       输出机器可读的 JSON（不含 events 明细，事件数见 eventCount）',
+  '  --explain    追加逐规则命中说明（Markdown 独立章节；与 --json 同用时输出 ruleExplanation 字段）',
 ].join('\n');
 
 function cell(value, max = 120) {
@@ -25,7 +26,20 @@ function severityLabel(level) {
   return level === 'high' ? '高危' : level === 'medium' ? '中危' : String(level);
 }
 
-function renderMarkdown(report) {
+// 逐规则汇总命中情况：每条规则命中多少告警、关联多少事件，用于解释报告里的告警来自哪些规则。
+function explainRules(report) {
+  const groups = new Map();
+  for (const alert of report.alerts || []) {
+    const key = alert.ruleId || alert.rule;
+    if (!groups.has(key)) groups.set(key, { ruleId: key, rule: alert.rule, severity: alert.severity, alerts: 0, events: 0 });
+    const entry = groups.get(key);
+    entry.alerts++;
+    entry.events += (alert.eventIds || []).length;
+  }
+  return [...groups.values()].sort((a, b) => String(a.ruleId).localeCompare(String(b.ruleId)));
+}
+
+function renderMarkdown(report, options = {}) {
   const { summary, statusGroups, topIps, alerts, rejected } = report;
   const lines = [];
   lines.push('# Web 日志审计报告', '');
@@ -59,6 +73,20 @@ function renderMarkdown(report) {
   }
   lines.push('');
 
+  if (options.explain) {
+    const rows = explainRules(report);
+    lines.push('## 逐规则命中说明', '');
+    if (rows.length) {
+      lines.push('| 规则 | 规则 ID | 级别 | 告警数 | 关联事件数 |', '| --- | --- | --- | ---: | ---: |');
+      for (const row of rows) {
+        lines.push(`| ${cell(row.rule)} | ${cell(row.ruleId)} | ${severityLabel(row.severity)} | ${row.alerts} | ${row.events} |`);
+      }
+    } else {
+      lines.push('未命中任何规则。');
+    }
+    lines.push('');
+  }
+
   if (rejected.length) {
     lines.push(`## 隔离行（${rejected.length} 行，最多展示前 10 行）`, '');
     for (const item of rejected.slice(0, 10)) lines.push(`- 第 ${item.line} 行 · ${cell(item.reason)}：\`${cell(item.raw, 160)}\``);
@@ -77,6 +105,7 @@ function main(argv) {
   const args = argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) { process.stdout.write(`${USAGE}\n`); return 0; }
   const json = args.includes('--json');
+  const explain = args.includes('--explain');
   const targets = args.filter(item => !item.startsWith('-'));
   if (!targets.length) { process.stderr.write(`${USAGE}\n`); return 1; }
   const target = targets[0];
@@ -91,9 +120,15 @@ function main(argv) {
     if (error instanceof InputError) { process.stderr.write(`分析失败：${error.message}\n`); return 1; }
     throw error;
   }
-  process.stdout.write(json ? `${JSON.stringify(toJson(report), null, 2)}\n` : renderMarkdown(report));
+  if (json) {
+    const payload = toJson(report);
+    if (explain) payload.ruleExplanation = explainRules(report);
+    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+  } else {
+    process.stdout.write(renderMarkdown(report, { explain }));
+  }
   return 0;
 }
 
 if (require.main === module) process.exitCode = main(process.argv);
-module.exports = { renderMarkdown, toJson, USAGE };
+module.exports = { renderMarkdown, toJson, explainRules, USAGE };

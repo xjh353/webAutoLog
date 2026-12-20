@@ -25,7 +25,7 @@ test('P2-R3 起 /authors、/oauth/callback 的 401/403 不再产生登录失败�
   for (const route of ['/authors', '/oauth/callback']) {
     for (const status of [401, 403]) {
       const report = analyze(burst(route, status), 'narrow.log');
-      assert.equal(report.ruleVersion, 'P2-R3');
+      assert.equal(report.ruleVersion, RULE_VERSIONS.baseline);
       assert.equal(report.alerts.some(alert => alert.ruleId === 'login_failure'), false, `${route} ${status} 不应命中 login_failure`);
       assert.equal(report.alerts.length, 0, `${route} ${status} 的 5 次请求不应触发任何规则`);
     }
@@ -44,14 +44,14 @@ test('真实登录入口（/login、/api/auth/signin）仍会触发登录失败�
   }
 });
 
-test('固定样本文件与当前规则版本一一对应，默认与候选版本标签分别是 P2-R3 / P2-R4', () => {
+test('固定样本文件与当前规则版本一一对应，默认与候选版本标签分别是 P2-R5 / P2-R6', () => {
   assert.equal(cases.ruleVersion, RULE_VERSIONS.baseline);
-  assert.equal(RULE_VERSIONS.baseline, 'P2-R3');
-  assert.equal(RULE_VERSIONS['approved-load'], 'P2-R4');
-  assert.equal(analyze(burst('/login', 401)).ruleVersion, 'P2-R3');
+  assert.equal(RULE_VERSIONS.baseline, 'P2-R5');
+  assert.equal(RULE_VERSIONS['approved-load'], 'P2-R6');
+  assert.equal(analyze(burst('/login', 401)).ruleVersion, 'P2-R5');
   const approved = analyze(burst('/health', 200, 30), 'load.log',
     { strategy: 'approved-load', approvedLoadSessions: [{ service: 'web', sessionId: 'case-session' }] });
-  assert.equal(approved.ruleVersion, 'P2-R4');
+  assert.equal(approved.ruleVersion, 'P2-R6');
   assert.equal(approved.suppressed.length, 1);
   assert.equal(approved.suppressed[0].ruleId, 'request_burst');
 });
