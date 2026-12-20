@@ -15,7 +15,9 @@
 
 开发分区在这份构造数据上得到相同计数。两版只改变一点：P2-R2 对清单中会话抑制高频请求告警，并在 `suppressed` 中留下理由及相关事件 ID。默认网页仍运行 P2-R1。实验每版运行 3 次，保留每次完成或失败状态和毫秒数；计时只含 `analyze()` 的同步执行，不含输入生成、文件读写或人工核查。AI 运行调用为零；开发阶段历史 AI 成本和人工用时没有记录，属于未知。
 
-> **版本标签说明（2026-12-18 补记）**：上表与 `evidence/run-2026-11-12/` 是 2026-11-12 固化运行的原始记录，仍按当时的 `P2-R1` / `P2-R2` 标签保留、不改写。此后 `login_failure` 改为按路径段匹配（见[规则卡](rules.md)），当前代码的默认版本标签为 `P2-R3`、候选为 `P2-R4`。固定合成数据里没有 `/authors`、`/oauth/callback` 这类路径，因此在本机重跑 `npm run eval` 时两版的会话级 TP/FP/FN/TN 与上表一致（baseline：2/1/0/1；approved-load：2/0/0/2），仅 `runs[].ruleVersion` 变为 `P2-R3` / `P2-R4`。历史证据文件未重新生成。
+> **版本标签说明（2026-12-18 补记）**：上表与 `evidence/run-2026-11-12/` 是 2026-11-12 固化运行的原始记录，仍按当时的 `P2-R1` / `P2-R2` 标签保留、不改写。此后 `login_failure` 改为按路径段匹配（见[规则卡](rules.md)），当时（2026-12-18 至 12-19）代码的默认版本标签为 `P2-R3`、候选为 `P2-R4`。固定合成数据里没有 `/authors`、`/oauth/callback` 这类路径，因此在本机重跑 `npm run eval` 时两版的会话级 TP/FP/FN/TN 与上表一致（baseline：2/1/0/1；approved-load：2/0/0/2），仅 `runs[].ruleVersion` 变为 `P2-R3` / `P2-R4`。历史证据文件未重新生成。
+
+> **规则版本说明（2026-12-20 补记）**：P2-R5 / P2-R6 在 P2-R3 / P2-R4 基础上补齐三条对抗样本缺口（SQL 注释拆分、NUL 截断后缀、`<svg/onload=>`），见[规则卡](rules.md)。固定合成数据不包含这些样本，重跑 `npm run eval` 时两版的会话级 TP/FP/FN/TN 与逐规则归因均不变，仅 `runs[].ruleVersion` 变为 `P2-R5` / `P2-R6`。历史证据文件未重新生成。
 
 本轮决定是**继续验证候选**。每个分区只有 4 个教学构造会话，两侧仍是相似行为类型；这不能证明真实流量的准确率、泛化能力或速度优势。若要在真实业务采用，需先取得经过授权且标注完整的独立会话，测量人工复核时间，并确认批准清单的来源与更新责任。
 
@@ -39,11 +41,11 @@
 
 | 版本 | 规则 | 告警数 | TP 会话 | FP 会话 | 抑制会话 |
 | --- | --- | ---: | --- | --- | --- |
-| P2-R3 默认 | `error_burst` 4xx 错误激增 | 1 | `test-scan` | — | — |
-| P2-R3 默认 | `login_failure` 登录失败激增 | 1 | `test-login` | — | — |
-| P2-R3 默认 | `request_burst` 高频请求 | 1 | — | `test-load` | — |
-| P2-R4 候选 | `error_burst` 4xx 错误激增 | 1 | `test-scan` | — | — |
-| P2-R4 候选 | `login_failure` 登录失败激增 | 1 | `test-login` | — | — |
-| P2-R4 候选 | `request_burst` 高频请求 | 0 | — | — | `test-load` |
+| P2-R5 默认 | `error_burst` 4xx 错误激增 | 1 | `test-scan` | — | — |
+| P2-R5 默认 | `login_failure` 登录失败激增 | 1 | `test-login` | — | — |
+| P2-R5 默认 | `request_burst` 高频请求 | 1 | — | `test-load` | — |
+| P2-R6 候选 | `error_burst` 4xx 错误激增 | 1 | `test-scan` | — | — |
+| P2-R6 候选 | `login_failure` 登录失败激增 | 1 | `test-login` | — | — |
+| P2-R6 候选 | `request_burst` 高频请求 | 0 | — | — | `test-load` |
 
 可见默认版本的 1 个 FP 全部来自 `request_burst` 对获批压测会话的命中；候选版本把它转为 `suppressed` 而非删除，`eventIds` 仍可回查。归因表只说明这 8 个合成会话上的来源，不代表真实流量中各规则的误报占比。规则对编码绕过、大小写与已知缺口的覆盖情况见[规则卡](rules.md)「对抗样本与已知缺口」。

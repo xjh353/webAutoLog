@@ -24,7 +24,7 @@
 {"filename":"access.jsonl","text":"{\"event_id\":\"e-1\",\"event_time\":\"2026-11-04T02:00:00Z\",\"route\":\"/home\",\"status\":200}"}
 ```
 
-成功时返回完整报告，包含 `id`（本次运行 ID）、`datasetId`（输入内容哈希的短值）、`ruleVersion`、`summary`、`events`、`rejected`、`alerts` 和 `suppressed`。默认网页使用 P2-R3（登录路径按路径段匹配，见[规则卡](rules.md)）；`suppressed` 记录被外部批准清单抑制的候选告警，页面「异常事件」页单独列出规则、服务/会话、时间、理由与事件 ID，不计入告警数。分析失败或没有有效日志时返回错误对象 `{ "error": "原因" }`；请求体上限为 10 MB，单份日志最多 100,000 行。
+成功时返回完整报告，包含 `id`（本次运行 ID）、`datasetId`（输入内容哈希的短值）、`ruleVersion`、`summary`、`events`、`rejected`、`alerts` 和 `suppressed`。默认网页使用 P2-R5（SQL 注释拆分、NUL 截断后缀、onload 事件与登录路径按路径段匹配，见[规则卡](rules.md)）；`suppressed` 记录被外部批准清单抑制的候选告警，页面「异常事件」页单独列出规则、服务/会话、时间、理由与事件 ID，不计入告警数。分析失败或没有有效日志时返回错误对象 `{ "error": "原因" }`；请求体上限为 10 MB，单份日志最多 100,000 行。
 
 `GET /api/demo` 返回示例文件名和日志文本，可直接作为分析接口的输入。
 
@@ -44,10 +44,11 @@
 
 ## 单文件报告命令行
 
-`npm run report -- <日志文件> [--json]`（等价于 `node scripts/report.js <日志文件> [--json]`）不启动服务、不写 `data/`，直接调用与网页相同的 `analyze()` 输出审计结论：
+`npm run report -- <日志文件> [--json] [--explain]`（等价于 `node scripts/report.js <日志文件> [--json] [--explain]`）不启动服务、不写 `data/`，直接调用与网页相同的 `analyze()` 输出审计结论：
 
 - 默认输出 Markdown：报告头（文件、数据集 ID、规则版本、有效请求数、时间范围、隔离行、独立来源、告警与高危数）、状态码分布表、告警数前 5 的来源 IP 表、告警表（级别、规则、来源 IP、时间、响应码、证据、事件 ID）与隔离行样本。
 - `--json` 输出完整报告的字段但剔除 `events` 明细，并以 `eventCount` 给出事件总数，适合脚本消费。
+- `--explain` 追加「逐规则命中说明」：Markdown 下新增一章，按规则 ID 列出规则名、级别、告警数与关联事件数；与 `--json` 同用时以 `ruleExplanation` 数组输出同一内容。不加该参数时输出与之前一致。
 - 无参数打印用法并以退出码 1 结束；`--help` 打印用法并以 0 结束；文件不可读、超过 10 MB 或分析阶段输入非法时，标准错误输出中文提示并以 1 结束。
 
 ## 人工处置
