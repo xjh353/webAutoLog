@@ -1,6 +1,6 @@
 {
-  "ruleVersion": "P2-R5",
-  "note": "对抗样本集：每条单事件独立分析，expectedRules 为当前规则（P2-R5）应收录的规则 ID。gap=true 表示当前规则未覆盖的已知缺口（expectedRules 为空，测试显式记录缺口而非假装已检出）；gap=false 且 expectedRules 为空表示良性近形，不应告警。P2-R5 已将 P2-R3/P2-R4 时期的 sql-comment-split、null-byte-env、svg-onload 三条缺口转正。",
+  "ruleVersion": "P2-R7",
+  "note": "对抗样本集：每条单事件独立分析，expectedRules 为当前规则（P2-R7）应收录的规则 ID。gap=true 表示当前规则未覆盖的已知缺口（expectedRules 为空，测试显式记录缺口而非假装已检出）；gap=false 且 expectedRules 为空表示良性近形，不应告警。P2-R5 已将 sql-comment-split、null-byte-env、svg-onload 三条缺口转正，P2-R7 将 wp-login-path 转正。",
   "cases": [
     {
       "id": "enc-traversal-slash",
@@ -194,13 +194,13 @@
       "note": "P2-R5 起命中：on(?:error|load)= 覆盖 <svg/onload=>"
     },
     {
-      "id": "gap-wp-login",
+      "id": "wp-login-path",
       "category": "敏感路径近形",
       "route": "/wp-login.php",
       "status": 200,
-      "expectedRules": [],
-      "gap": true,
-      "note": "已知范围外：WordPress 登录入口不在敏感路径枚举内，是否告警需业务决定"
+      "expectedRules": ["sensitive_path"],
+      "gap": false,
+      "note": "P2-R7 起命中：wp-login 纳入敏感路径枚举，后接 .php 属于允许后缀"
     },
     {
       "id": "gap-upload-double-extension",
@@ -264,6 +264,15 @@
       "expectedRules": [],
       "gap": false,
       "note": ".environment 不是 .env 加允许后缀，P2-R5 放宽 NUL 后缀后仍不应命中 sensitive_path"
+    },
+    {
+      "id": "benign-wp-login-help",
+      "category": "良性近形",
+      "route": "/blog/wp-login-help",
+      "status": 200,
+      "expectedRules": [],
+      "gap": false,
+      "note": "含 wp-login 字样但后接 - 不在允许后缀内，P2-R7 加入 wp-login 后仍不应命中 sensitive_path"
     }
   ]
 }

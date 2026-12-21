@@ -98,6 +98,19 @@ test('report CLI --explain 输出逐规则命中说明，--json --explain 附带
   });
 });
 
+test('report CLI --fail-on-high 存在高危告警时以 2 退出，只有中危告警时正常退出 0', () => {
+  withLog((file, dir) => {
+    const high = run([file, '--fail-on-high']);
+    assert.equal(high.status, 2);
+    assert.match(high.stdout, /登录失败激增/);
+    const medium = path.join(dir, 'medium.log');
+    fs.writeFileSync(medium, '203.0.113.9 - - [04/Nov/2026:10:05:00 +0800] "GET /wp-admin/setup HTTP/1.1" 404 12 "-" "curl/8.0"\n');
+    const normal = run([medium, '--fail-on-high']);
+    assert.equal(normal.status, 0, normal.stderr);
+    assert.match(normal.stdout, /敏感路径探测/);
+  });
+});
+
 test('renderMarkdown 转义表格单元格里的竖线与换行，toJson 不修改原报告', () => {
   const report = {
     id: 'x', datasetId: 'd', ruleVersion: 'P2-R1', strategy: 'baseline', filename: 'a|b.log', createdAt: '2026-11-04T02:05:00.000Z',

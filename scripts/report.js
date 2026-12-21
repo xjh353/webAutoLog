@@ -8,12 +8,13 @@ const { InputError } = require('../src/core/errors');
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const USAGE = [
-  '用法：node scripts/report.js <日志文件> [--json] [--explain]',
+  '用法：node scripts/report.js <日志文件> [--json] [--explain] [--fail-on-high]',
   '',
   '不进浏览器、不写 data/，直接分析一份日志并输出审计结论：',
   '  <日志文件>   Nginx/Apache Common 或 Combined 日志，或 JSON Lines（≤10 MB、≤100,000 行）',
   '  --json       输出机器可读的 JSON（不含 events 明细，事件数见 eventCount）',
   '  --explain    追加逐规则命中说明（Markdown 独立章节；与 --json 同用时输出 ruleExplanation 字段）',
+  '  --fail-on-high  存在高危告警时退出码为 2（0=无高危，1=用法或读取/分析错误），便于脚本化检查',
 ].join('\n');
 
 function cell(value, max = 120) {
@@ -106,6 +107,7 @@ function main(argv) {
   if (args.includes('--help') || args.includes('-h')) { process.stdout.write(`${USAGE}\n`); return 0; }
   const json = args.includes('--json');
   const explain = args.includes('--explain');
+  const failOnHigh = args.includes('--fail-on-high');
   const targets = args.filter(item => !item.startsWith('-'));
   if (!targets.length) { process.stderr.write(`${USAGE}\n`); return 1; }
   const target = targets[0];
@@ -127,6 +129,7 @@ function main(argv) {
   } else {
     process.stdout.write(renderMarkdown(report, { explain }));
   }
+  if (failOnHigh && report.summary.highCount > 0) return 2;
   return 0;
 }
 
