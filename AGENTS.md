@@ -27,3 +27,7 @@
 ## 交付检查
 
 按 `docs/Tasks.md` 更新任务状态和证据链接，核对 `git diff`，运行适用的验证命令，再提交。推送后检查远程跟踪状态。伙伴复核和业务阈值签署由实际执行者完成，不能由项目组材料代替。
+
+- 改动写接口时，`Host`/`Origin`/`Content-Type` 三项校验与报告原子写入不能回退；新增写入口沿用 `atomicWriteJson` 与 `withReportLock`。
+- 前端新增可测逻辑放进 `public/` 下的 UMD 小模块（参考 `csv.js`、`filters.js`），由 `tests/` 直接 require，不把判断写死在 DOM 回调里。
+- 每批增量在 `docs/增量交付记录.md` 留一行：改了什么、为什么、命令与输出、没做什么。

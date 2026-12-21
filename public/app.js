@@ -3,6 +3,7 @@ let report = null;
 let view = 'overview';
 let history = [];
 let visibleAlerts = 100;
+let eventCache = new Map();
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -11,8 +12,32 @@ function el(tag, className, text) {
   return node;
 }
 
+const DISPOSITION_LABEL = { NEW: '待分诊', TRIAGED: '已分诊', CONFIRMED: '已确认', DISMISSED: '已排除', CLOSED: '已关闭' };
+
 function formatTime(value) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '时间未知';
+}
+
+// 事件原文默认不进内存：刚分析完的报告事件都在手上，直接入缓存；从历史打开的轻量报告再按事件 ID 增量回查。
+function rememberEvents(events) {
+  for (const event of events || []) eventCache.set(event.eventId, event);
+}
+
+async function loadEventsByIds(ids) {
+  const missing = ids.filter(id => !eventCache.has(id));
+  if (!missing.length) return;
+  const data = await api(`/api/history/${report.id}/events?ids=${encodeURIComponent(missing.join(','))}`);
+  for (const event of data.events || []) eventCache.set(event.eventId, event);
+  for (const id of data.missing || []) eventCache.set(id, null);
+}
+
+// 规则下拉跟着当前报告刷新，但保留用户已选的规则，避免重新分析后筛选条件莫名失效。
+function refreshRuleOptions() {
+  const select = $('rule-filter');
+  const previous = select.value;
+  select.replaceChildren(new Option('全部规则', 'all'));
+  for (const option of AlertFilter.ruleOptions(report?.alerts)) select.append(new Option(option.label, option.value));
+  select.value = [...select.options].some(item => item.value === previous) ? previous : 'all';
 }
 
 function message(text, error = false) {
@@ -47,7 +72,9 @@ function setView(next) {
 function renderReport() {
   if (!report) return;
   visibleAlerts = 100;
-  const { summary, statusGroups, timeline, topIps, alerts } = report;
+  eventCache = new Map();
+  rememberEvents(report.events);
+  const { summary, statusGroups, timeline, topIps } = report;
   $('report-filename').textContent = report.filename;
   $('report-time').textContent = formatTime(report.createdAt);
   $('metric-total').textContent = summary.total.toLocaleString();
@@ -92,26 +119,29 @@ function renderReport() {
     ['◎', `${summary.uniqueIps} 个独立来源`, '结合重点来源 IP 查看集中访问和错误请求。'],
     ['▤', `${summary.invalidCount} 行未解析`, summary.invalidCount ? `行号：${report.invalidLines.join('、')}${summary.invalidCount > 20 ? '…' : ''}` : '全部非空日志行均已成功解析。'],
   ];
+  if (report.suppressed?.length) findingData.push(['⊘', `${report.suppressed.length} 条候选被抑制`, '因外部批准清单等原因未计入告警，可在「异常事件」页查看理由与事件 ID。']);
   for (const [icon, title, desc] of findingData) { const row = el('div', 'finding'); const box = el('div', 'finding-icon', icon); const body = el('div'); body.append(el('strong', '', title), el('p', '', desc)); row.append(box, body); findings.append(row); }
   if (report.rejected?.length) {
+    const rejectedTotal = report.rejectedTotal ?? report.rejected.length;
     const details = el('details', 'evidence-details');
-    details.append(el('summary', '', `查看隔离记录（共 ${report.rejected.length} 行，展示前 20 行）`));
+    details.append(el('summary', '', `查看隔离记录（共 ${rejectedTotal} 行，展示前 20 行）`));
     const sample = report.rejected.slice(0, 20).map(item => `第 ${item.line} 行 · ${item.reason}\n${item.raw}`);
     details.append(el('pre', '', sample.join('\n\n')));
     findings.append(details);
   }
   if (summary.invalidCount) message(`有 ${summary.invalidCount} 行无法解析，已跳过。`);
   else message('');
+  refreshRuleOptions();
   renderAlerts();
   setView('overview');
 }
 
 function renderAlerts() {
   const body = $('alerts-body'); body.replaceChildren();
-  const eventById = new Map((report?.events || []).map(event => [event.eventId, event]));
-  const severity = $('severity-filter').value;
-  const query = $('alert-search').value.trim().toLowerCase();
-  const rows = (report?.alerts || []).filter(a => (severity === 'all' || a.severity === severity) && (!query || [a.ip, a.rule, a.path, a.evidence].join(' ').toLowerCase().includes(query)));
+  const rows = AlertFilter.filterAlerts(report?.alerts, {
+    severity: $('severity-filter').value, status: $('status-filter').value,
+    rule: $('rule-filter').value, query: $('alert-search').value,
+  });
   for (const alert of rows.slice(0, visibleAlerts)) {
     const tr = el('tr'); const level = el('td'); level.append(el('span', `severity ${alert.severity}`, alert.severity === 'high' ? '高危' : '中危'));
     const rule = el('td'); rule.append(el('span', 'rule-name', alert.rule), el('span', 'evidence', alert.evidence), el('span', 'advice', alert.advice));
@@ -119,10 +149,18 @@ function renderAlerts() {
     if (alert.eventIds?.length) {
       const details = el('details', 'evidence-details');
       details.append(el('summary', '', `查看原始证据（${alert.eventIds.length} 条）`));
-      details.addEventListener('toggle', () => {
+      details.addEventListener('toggle', async () => {
         if (!details.open || details.dataset.loaded) return;
+        details.dataset.loaded = 'loading';
+        try {
+          await loadEventsByIds(alert.eventIds);
+        } catch (error) {
+          details.dataset.loaded = '';
+          message(`证据回查失败：${error.message}`, true);
+          return;
+        }
         const lines = alert.eventIds.map(id => {
-          const event = eventById.get(id);
+          const event = eventCache.get(id);
           return event ? `第 ${event.line} 行 · ${id}\n${event.raw}` : `${id} · 原始记录缺失`;
         });
         details.append(el('pre', '', lines.join('\n\n')));
@@ -131,7 +169,8 @@ function renderAlerts() {
       rule.append(details);
     }
     const review = el('td');
-    review.append(el('span', 'trace', alert.disposition || 'NEW'));
+    const disposition = alert.disposition || 'NEW';
+    review.append(el('span', 'trace', `${disposition} · ${DISPOSITION_LABEL[disposition] || '未知'}`));
     const actions = { NEW: [['TRIAGED', '分诊']], TRIAGED: [['CONFIRMED', '确认'], ['DISMISSED', '排除']], CONFIRMED: [['CLOSED', '关闭']], DISMISSED: [['CLOSED', '关闭']] };
     for (const [status, label] of actions[alert.disposition || 'NEW'] || []) {
       const button = el('button', 'review-btn', label);
@@ -148,8 +187,40 @@ function renderAlerts() {
     tr.append(level, rule, el('td', '', alert.ip), el('td', '', formatTime(alert.time)), el('td', '', String(alert.status)), review); body.append(tr);
   }
   $('alerts-empty').hidden = rows.length > 0;
-  $('more-alerts').hidden = rows.length <= visibleAlerts;
-  $('more-alerts').textContent = `已显示 ${Math.min(visibleAlerts, rows.length)} / ${rows.length} 条 · 显示更多`;
+  renderSuppressed();
+  const counts = AlertFilter.dispositionCounts(report?.alerts);
+  const more = $('more-alerts');
+  more.hidden = !report;
+  more.textContent = rows.length > visibleAlerts
+    ? `已显示 ${visibleAlerts} / ${rows.length} 条 · 显示更多`
+    : `已显示 ${rows.length} 条（全部 ${counts.all} 条 · 待分诊 ${counts.NEW} 条）`;
+}
+
+// 被抑制的候选（如获批压测）单独展示：不计入告警数，但保留规则、来源、理由与事件 ID 供复核。
+function renderSuppressed() {
+  const panel = $('suppressed-panel');
+  const items = report?.suppressed || [];
+  panel.hidden = !items.length;
+  if (!items.length) { panel.replaceChildren(); return; }
+  const head = el('tr');
+  for (const label of ['规则', '服务 / 会话', '时间', '原因', '事件 ID']) head.append(el('th', '', label));
+  const body = el('tbody');
+  for (const item of items) {
+    const tr = el('tr');
+    const ids = item.eventIds || [];
+    const scope = [item.service, item.sessionId].filter(Boolean).join(' / ') || '—';
+    const trace = ids.length ? `${ids.length} 条 · ${ids.slice(0, 3).join(', ')}${ids.length > 3 ? '…' : ''}` : '—';
+    tr.append(el('td', '', item.ruleId || '—'), el('td', '', scope), el('td', '', formatTime(item.time)),
+      el('td', '', item.reason || '—'), el('td', 'trace', trace));
+    body.append(tr);
+  }
+  const table = el('table'); const thead = el('thead'); thead.append(head); table.append(thead, body);
+  const wrap = el('div', 'table-wrap'); wrap.append(table);
+  panel.replaceChildren(
+    el('h3', 'suppressed-title', `已抑制的候选告警（${items.length} 条）`),
+    el('p', 'suppressed-note', '这些候选未计入告警数，保留理由与事件 ID 供人工复核。'),
+    wrap,
+  );
 }
 
 async function reviewAlert(alert, status) {
@@ -162,6 +233,7 @@ async function reviewAlert(alert, status) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status, actor: actor.trim(), reason: reason.trim() }),
     });
+    rememberEvents(report.events);
     message('处置已记录。');
     renderAlerts();
   } catch (error) { message(error.message, true); }
@@ -172,11 +244,27 @@ async function loadHistory() {
   const list = $('history-list'); list.replaceChildren();
   if (!history.length) { list.append(el('div', 'muted', '暂无分析记录。导入日志后会保存在这里。')); return; }
   for (const item of history) {
-    const button = el('button', 'history-item'); const info = el('div');
+    const row = el('div', 'history-item');
+    const open = el('button', 'history-open'); const info = el('div');
     info.append(el('strong', '', item.filename), el('small', '', `${formatTime(item.createdAt)} · ${item.summary.total} 次请求 · ${item.summary.uniqueIps} 个来源 IP`));
-    button.append(info, el('span', '', `${item.summary.alertCount} 条告警  →`));
-    button.addEventListener('click', async () => { try { report = await api(`/api/history/${item.id}`); renderReport(); } catch (error) { message(error.message, true); } });
-    list.append(button);
+    open.append(info, el('span', '', `${item.summary.alertCount} 条告警  →`));
+    open.addEventListener('click', async () => {
+      try { report = await api(`/api/history/${item.id}?view=light`); renderReport(); }
+      catch (error) { message(error.message, true); }
+    });
+    const remove = el('button', 'history-delete', '删除');
+    remove.title = '删除这份保存在本机的报告';
+    remove.addEventListener('click', async () => {
+      if (!confirm(`确定删除本机报告「${item.filename}」？删除后不可恢复。`)) return;
+      try {
+        await api(`/api/history/${item.id}`, { method: 'DELETE' });
+        if (report?.id === item.id) { report = null; $('report').hidden = true; $('nav-alert-count').textContent = '0'; }
+        message('报告已删除。');
+        await loadHistory();
+      } catch (error) { message(error.message, true); }
+    });
+    row.append(open, remove);
+    list.append(row);
   }
 }
 
@@ -193,11 +281,17 @@ async function handleFile(file) {
   await analyzeText(await file.text(), file.name);
 }
 
-function download(format) {
+async function download(format) {
   if (!report) return message('请先导入日志。', true);
   let content, type;
-  if (format === 'json') { content = JSON.stringify(report, null, 2); type = 'application/json'; }
-  else {
+  if (format === 'json') {
+    // 轻量报告不含事件原文；导出 JSON 前重新取一次完整报告，保证导出覆盖全部事件。
+    try {
+      const full = report.light ? await api(`/api/history/${report.id}`) : report;
+      content = JSON.stringify(full, null, 2);
+    } catch (error) { return message(`导出失败：${error.message}`, true); }
+    type = 'application/json';
+  } else {
     const columns = ['severity', 'rule', 'ruleVersion', 'time', 'ip', 'method', 'path', 'status', 'count', 'eventIds', 'disposition', 'evidence', 'advice'];
     content = CsvExport.toCsv(columns, report.alerts);
     type = 'text/csv';
@@ -212,7 +306,9 @@ for (const name of ['overview', 'alerts', 'history']) $('nav-' + name).addEventL
 $('import-button').addEventListener('click', () => $('file-input').click());
 $('file-input').addEventListener('change', event => handleFile(event.target.files[0]));
 $('demo-button').addEventListener('click', async () => { try { const demo = await api('/api/demo'); await analyzeText(demo.text, demo.filename); } catch (error) { message(error.message, true); } });
-$('severity-filter').addEventListener('change', () => { visibleAlerts = 100; renderAlerts(); });
+for (const name of ['severity-filter', 'status-filter', 'rule-filter']) {
+  $(name).addEventListener('change', () => { visibleAlerts = 100; renderAlerts(); });
+}
 $('alert-search').addEventListener('input', () => { visibleAlerts = 100; renderAlerts(); });
 $('more-alerts').addEventListener('click', () => { visibleAlerts += 100; renderAlerts(); });
 $('export-json').addEventListener('click', () => download('json'));

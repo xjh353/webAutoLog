@@ -1,0 +1,278 @@
+{
+  "ruleVersion": "P2-R7",
+  "note": "对抗样本集：每条单事件独立分析，expectedRules 为当前规则（P2-R7）应收录的规则 ID。gap=true 表示当前规则未覆盖的已知缺口（expectedRules 为空，测试显式记录缺口而非假装已检出）；gap=false 且 expectedRules 为空表示良性近形，不应告警。P2-R5 已将 sql-comment-split、null-byte-env、svg-onload 三条缺口转正，P2-R7 将 wp-login-path 转正。",
+  "cases": [
+    {
+      "id": "enc-traversal-slash",
+      "category": "编码绕过",
+      "route": "/download?file=..%2F..%2Fetc%2Fpasswd",
+      "status": 200,
+      "expectedRules": ["path_traversal"],
+      "gap": false,
+      "note": "单层 URL 编码斜杠，decodePath 解码后命中 ../ 与 /etc/passwd"
+    },
+    {
+      "id": "enc-traversal-backslash",
+      "category": "编码绕过",
+      "route": "/..%5cwindows%5cwin.ini",
+      "status": 200,
+      "expectedRules": ["path_traversal"],
+      "gap": false,
+      "note": "编码反斜杠，解码后命中 ..\\ 与 \\windows\\win.ini"
+    },
+    {
+      "id": "enc-sqli-union",
+      "category": "编码绕过",
+      "route": "/search?q=1%27%20UNION%20SELECT%20password%20FROM%20users",
+      "status": 200,
+      "expectedRules": ["sql_injection"],
+      "gap": false,
+      "note": "编码引号与空格，解码后命中 union select"
+    },
+    {
+      "id": "enc-sqli-or",
+      "category": "编码绕过",
+      "route": "/search?q=%31%27%20OR%20%271%27%3D%271",
+      "status": 200,
+      "expectedRules": ["sql_injection"],
+      "gap": false,
+      "note": "编码布尔盲注 1' OR '1'='1"
+    },
+    {
+      "id": "enc-xss-script",
+      "category": "编码绕过",
+      "route": "/search?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E",
+      "status": 200,
+      "expectedRules": ["xss"],
+      "gap": false,
+      "note": "编码 script 标签"
+    },
+    {
+      "id": "enc-xss-handler",
+      "category": "编码绕过",
+      "route": "/search?q=%3Cimg%20src%3Dx%20ONERROR%3Dalert(1)%3E",
+      "status": 200,
+      "expectedRules": ["xss"],
+      "gap": false,
+      "note": "编码 img onerror 事件属性"
+    },
+    {
+      "id": "case-sqli-mixed",
+      "category": "大小写变换",
+      "route": "/search?q=1%20UnIoN%20SeLeCt%20name%20FROM%20users",
+      "status": 200,
+      "expectedRules": ["sql_injection"],
+      "gap": false,
+      "note": "大小写混合 SQL 关键字，/i 规则应命中"
+    },
+    {
+      "id": "case-xss-javascript-uri",
+      "category": "大小写变换",
+      "route": "/go?url=JaVaScRiPt%3Aalert(document.domain)",
+      "status": 200,
+      "expectedRules": ["xss"],
+      "gap": false,
+      "note": "大小写混合 javascript: 伪协议"
+    },
+    {
+      "id": "case-sensitive-path",
+      "category": "大小写变换",
+      "route": "/WP-ADMIN/setup.php",
+      "status": 200,
+      "expectedRules": ["sensitive_path"],
+      "gap": false,
+      "note": "大写敏感目录，/i 规则应命中"
+    },
+    {
+      "id": "case-traversal-encoded",
+      "category": "大小写变换",
+      "route": "/files/..%2F..%2F%45TC%2FPaSsWd",
+      "status": 200,
+      "expectedRules": ["path_traversal"],
+      "gap": false,
+      "note": "编码 + 大小写混合的 /Etc/Passwd"
+    },
+    {
+      "id": "double-traversal",
+      "category": "双写/多层编码",
+      "route": "/static/%252e%252e%252f%252e%252e%252fetc%252fpasswd",
+      "status": 200,
+      "expectedRules": ["path_traversal"],
+      "gap": false,
+      "note": "双层编码，decodePath 两次解码后还原 ../"
+    },
+    {
+      "id": "double-traversal-sensitive",
+      "category": "双写/多层编码",
+      "route": "/static/%252e%252e%252f%252egit%252fconfig",
+      "status": 200,
+      "expectedRules": ["path_traversal", "sensitive_path"],
+      "gap": false,
+      "note": "双层编码的 ../.git/config，同时命中路径穿越与敏感路径"
+    },
+    {
+      "id": "double-sensitive-env",
+      "category": "双写/多层编码",
+      "route": "/assets/%252eenv",
+      "status": 200,
+      "expectedRules": ["sensitive_path"],
+      "gap": false,
+      "note": "双层编码的 .env"
+    },
+    {
+      "id": "double-extension-env",
+      "category": "双写扩展名",
+      "route": "/.env.bak.php",
+      "status": 200,
+      "expectedRules": ["sensitive_path"],
+      "gap": false,
+      "note": "敏感文件后接双扩展名，规则允许 .env 后为点号"
+    },
+    {
+      "id": "scanner-ua-sqlmap",
+      "category": "扫描器特征",
+      "route": "/",
+      "status": 200,
+      "agent": "sqlmap/1.8.2#stable",
+      "expectedRules": ["scanner"],
+      "gap": false,
+      "note": "小写 User-Agent 中的 sqlmap"
+    },
+    {
+      "id": "scanner-ua-gobuster",
+      "category": "扫描器特征",
+      "route": "/",
+      "status": 404,
+      "agent": "GoBuster/3.6",
+      "expectedRules": ["scanner"],
+      "gap": false,
+      "note": "混合大小写 User-Agent 中的 gobuster"
+    },
+    {
+      "id": "sql-comment-split",
+      "category": "编码绕过",
+      "route": "/item?id=1%20UNION/**/SELECT%20password",
+      "status": 200,
+      "expectedRules": ["sql_injection"],
+      "gap": false,
+      "note": "P2-R5 起命中：SQL 匹配前去掉 /**/ 注释，UNION/**/SELECT 还原为 UNION SELECT"
+    },
+    {
+      "id": "gap-triple-encoded",
+      "category": "双写/多层编码",
+      "route": "/static/%25252e%25252e%25252fetc%25252fpasswd",
+      "status": 200,
+      "expectedRules": [],
+      "gap": true,
+      "note": "已知缺口：三层编码，decodePath 只解码两次"
+    },
+    {
+      "id": "gap-overlong-utf8",
+      "category": "编码绕过",
+      "route": "/download/%c0%ae%c0%ae%c0%afetc%2fpasswd",
+      "status": 200,
+      "expectedRules": [],
+      "gap": true,
+      "note": "已知缺口：overlong UTF-8 编码的 ../，decodeURIComponent 抛错后保持原文"
+    },
+    {
+      "id": "null-byte-env",
+      "category": "编码绕过",
+      "route": "/.env%00.txt",
+      "status": 200,
+      "expectedRules": ["sensitive_path"],
+      "gap": false,
+      "note": "P2-R5 起命中：.env 后的 NUL 字节（%00）作为允许的截断后缀"
+    },
+    {
+      "id": "svg-onload",
+      "category": "编码绕过",
+      "route": "/search?q=%3Csvg%2Fonload%3Dalert(1)%3E",
+      "status": 200,
+      "expectedRules": ["xss"],
+      "gap": false,
+      "note": "P2-R5 起命中：on(?:error|load)= 覆盖 <svg/onload=>"
+    },
+    {
+      "id": "wp-login-path",
+      "category": "敏感路径近形",
+      "route": "/wp-login.php",
+      "status": 200,
+      "expectedRules": ["sensitive_path"],
+      "gap": false,
+      "note": "P2-R7 起命中：wp-login 纳入敏感路径枚举，后接 .php 属于允许后缀"
+    },
+    {
+      "id": "gap-upload-double-extension",
+      "category": "双写扩展名",
+      "route": "/uploads/shell.php.jpg",
+      "status": 200,
+      "expectedRules": [],
+      "gap": true,
+      "note": "已知范围外：工具不解析上传文件扩展名或内容，双写扩展名不告警"
+    },
+    {
+      "id": "benign-authors",
+      "category": "良性近形",
+      "route": "/authors/42",
+      "status": 401,
+      "expectedRules": [],
+      "gap": false,
+      "note": "含 auth 子串的普通业务路径，单条请求规则不应告警"
+    },
+    {
+      "id": "benign-authenticator",
+      "category": "良性近形",
+      "route": "/api/authenticator/status",
+      "status": 200,
+      "expectedRules": [],
+      "gap": false,
+      "note": "authenticator 段不是 authenticate"
+    },
+    {
+      "id": "benign-union-station",
+      "category": "良性近形",
+      "route": "/products/union-station?q=union%20merch",
+      "status": 200,
+      "expectedRules": [],
+      "gap": false,
+      "note": "含 union 词但不是 union select"
+    },
+    {
+      "id": "benign-onerror-article",
+      "category": "良性近形",
+      "route": "/blog/onerror-explained",
+      "status": 200,
+      "expectedRules": [],
+      "gap": false,
+      "note": "含 onerror 片段但没有等号赋值"
+    },
+    {
+      "id": "benign-onload-doc",
+      "category": "良性近形",
+      "route": "/docs/svg-onload-guide",
+      "status": 200,
+      "expectedRules": [],
+      "gap": false,
+      "note": "含 svg/onload 字样但无等号赋值，P2-R5 扩展后的 onload 规则不应误报"
+    },
+    {
+      "id": "benign-dot-environment",
+      "category": "良性近形",
+      "route": "/download/.environment",
+      "status": 200,
+      "expectedRules": [],
+      "gap": false,
+      "note": ".environment 不是 .env 加允许后缀，P2-R5 放宽 NUL 后缀后仍不应命中 sensitive_path"
+    },
+    {
+      "id": "benign-wp-login-help",
+      "category": "良性近形",
+      "route": "/blog/wp-login-help",
+      "status": 200,
+      "expectedRules": [],
+      "gap": false,
+      "note": "含 wp-login 字样但后接 - 不在允许后缀内，P2-R7 加入 wp-login 后仍不应命中 sensitive_path"
+    }
+  ]
+}
