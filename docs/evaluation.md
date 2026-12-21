@@ -19,6 +19,8 @@
 
 > **规则版本说明（2026-12-20 补记）**：P2-R5 / P2-R6 在 P2-R3 / P2-R4 基础上补齐三条对抗样本缺口（SQL 注释拆分、NUL 截断后缀、`<svg/onload=>`），见[规则卡](rules.md)。固定合成数据不包含这些样本，重跑 `npm run eval` 时两版的会话级 TP/FP/FN/TN 与逐规则归因均不变，仅 `runs[].ruleVersion` 变为 `P2-R5` / `P2-R6`。历史证据文件未重新生成。
 
+> **规则版本说明（2026-12-21 补记）**：P2-R7 / P2-R8 在 P2-R5 / P2-R6 基础上把 `wp-login` 纳入敏感路径枚举（`/wp-login.php` 由已知缺口转正，新增良性近形 `/blog/wp-login-help`），见[规则卡](rules.md)。固定合成数据不含 wp-login 路径，重跑 `npm run eval` 时两版的会话级 TP/FP/FN/TN 与逐规则归因均不变，仅 `runs[].ruleVersion` 变为 `P2-R7` / `P2-R8`。历史证据文件未重新生成。
+
 本轮决定是**继续验证候选**。每个分区只有 4 个教学构造会话，两侧仍是相似行为类型；这不能证明真实流量的准确率、泛化能力或速度优势。若要在真实业务采用，需先取得经过授权且标注完整的独立会话，测量人工复核时间，并确认批准清单的来源与更新责任。
 
 按条件／结果／决定／边界写成的[选择说明](decision.md)给出本轮决定、代价边界与重新比较的触发条件。
@@ -41,11 +43,11 @@
 
 | 版本 | 规则 | 告警数 | TP 会话 | FP 会话 | 抑制会话 |
 | --- | --- | ---: | --- | --- | --- |
-| P2-R5 默认 | `error_burst` 4xx 错误激增 | 1 | `test-scan` | — | — |
-| P2-R5 默认 | `login_failure` 登录失败激增 | 1 | `test-login` | — | — |
-| P2-R5 默认 | `request_burst` 高频请求 | 1 | — | `test-load` | — |
-| P2-R6 候选 | `error_burst` 4xx 错误激增 | 1 | `test-scan` | — | — |
-| P2-R6 候选 | `login_failure` 登录失败激增 | 1 | `test-login` | — | — |
-| P2-R6 候选 | `request_burst` 高频请求 | 0 | — | — | `test-load` |
+| P2-R7 默认 | `error_burst` 4xx 错误激增 | 1 | `test-scan` | — | — |
+| P2-R7 默认 | `login_failure` 登录失败激增 | 1 | `test-login` | — | — |
+| P2-R7 默认 | `request_burst` 高频请求 | 1 | — | `test-load` | — |
+| P2-R8 候选 | `error_burst` 4xx 错误激增 | 1 | `test-scan` | — | — |
+| P2-R8 候选 | `login_failure` 登录失败激增 | 1 | `test-login` | — | — |
+| P2-R8 候选 | `request_burst` 高频请求 | 0 | — | — | `test-load` |
 
 可见默认版本的 1 个 FP 全部来自 `request_burst` 对获批压测会话的命中；候选版本把它转为 `suppressed` 而非删除，`eventIds` 仍可回查。归因表只说明这 8 个合成会话上的来源，不代表真实流量中各规则的误报占比。规则对编码绕过、大小写与已知缺口的覆盖情况见[规则卡](rules.md)「对抗样本与已知缺口」。

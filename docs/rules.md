@@ -6,13 +6,13 @@
 
 | 规则 | 分组 | 时间与窗口 | 阈值或条件 | 输出证据 | 版本 |
 | --- | --- | --- | --- | --- | --- |
-| 疑似 SQL 注入、XSS、路径穿越、敏感路径、扫描器特征 | 单条事件 | 事件时间 | 请求路径或 User-Agent 命中固定模式（P2-R5 起：SQL 注入匹配前去掉 `/**/` 注释；XSS 覆盖 `onerror=`、`onload=`；敏感路径允许 NUL 字节截断后缀） | 命中事件 ID、规则名、级别、建议 | P2-R5、P2-R6 |
-| 登录失败激增 | 服务＋会话；无会话则来源 IP | UTC 事件时间，`(t-60 秒, t]` | 路径**任一段**为 `login` / `log-in` / `signin` / `sign-in` / `auth` / `authenticate`（允许 `.php` 等扩展名，忽略查询串与锚点）且状态为 401/403/429，达到 5 次 | 窗口内相关事件 ID 和次数 | P2-R5、P2-R6 |
-| 4xx 错误激增 | 同上 | 同上 | 8 次 | 同上 | P2-R5、P2-R6 |
-| 5xx 错误激增 | 同上 | 同上 | 5 次 | 同上 | P2-R5、P2-R6 |
-| 高频请求 | 同上 | 同上 | 30 次 | 同上 | P2-R5、P2-R6 |
+| 疑似 SQL 注入、XSS、路径穿越、敏感路径、扫描器特征 | 单条事件 | 事件时间 | 请求路径或 User-Agent 命中固定模式（P2-R5 起：SQL 注入匹配前去掉 `/**/` 注释；XSS 覆盖 `onerror=`、`onload=`；敏感路径允许 NUL 字节截断后缀；P2-R7 起敏感路径枚举加入 `wp-login`） | 命中事件 ID、规则名、级别、建议 | P2-R7、P2-R8 |
+| 登录失败激增 | 服务＋会话；无会话则来源 IP | UTC 事件时间，`(t-60 秒, t]` | 路径**任一段**为 `login` / `log-in` / `signin` / `sign-in` / `auth` / `authenticate`（允许 `.php` 等扩展名，忽略查询串与锚点）且状态为 401/403/429，达到 5 次 | 窗口内相关事件 ID 和次数 | P2-R7、P2-R8 |
+| 4xx 错误激增 | 同上 | 同上 | 8 次 | 同上 | P2-R7、P2-R8 |
+| 5xx 错误激增 | 同上 | 同上 | 5 次 | 同上 | P2-R7、P2-R8 |
+| 高频请求 | 同上 | 同上 | 30 次 | 同上 | P2-R7、P2-R8 |
 
-同组同规则每分钟最多产生一条候选告警。P2-R6 相对 P2-R5 的唯一变化：若服务和会话 ID 的组合出现在调用方提供的外部已批准压测清单中，高频请求告警写入 `suppressed`，保留理由和事件 ID；其他规则照常执行。默认网页调用 P2-R5。阈值是教学值，未按真实业务流量校准。
+同组同规则每分钟最多产生一条候选告警。P2-R8 相对 P2-R7 的唯一变化：若服务和会话 ID 的组合出现在调用方提供的外部已批准压测清单中，高频请求告警写入 `suppressed`，保留理由和事件 ID；其他规则照常执行。默认网页调用 P2-R7。阈值是教学值，未按真实业务流量校准。
 
 ## 版本演进
 
@@ -22,19 +22,21 @@
 | P2-R2 | 2026-11-12 | 在 P2-R1 基础上增加获批压测清单抑制（仅高频请求） | 同上，历史报告保留 `ruleVersion: P2-R2` |
 | P2-R3 | 2026-12-18 | `login_failure` 改为按**路径段**匹配（`fixtures/login-path-cases.json`）：`/login`、`/api/auth/signin` 仍命中；`/authors`、`/oauth/callback` 等含 `auth`/`login` 子串的普通路径不再误报。窗口、分组、阈值与其他规则不变 | 2026-12-18 至 12-19 的网页默认版本；固定合成数据无此类路径，重跑计数与 P2-R1 相同 |
 | P2-R4 | 2026-12-18 | P2-R3 + 获批压测清单抑制，等同于把 P2-R2 的抑制规则叠加到 P2-R3 | 2026-12-18 至 12-19 的实验候选版本；重跑计数与 P2-R2 相同 |
-| P2-R5 | 2026-12-20 | 单条请求规则补齐三条已知缺口：SQL 匹配前去掉 `/**/` 注释（`UNION/**/SELECT` 命中 `sql_injection`）、敏感路径允许 NUL 字节截断后缀（`.env%00.txt` 命中 `sensitive_path`）、XSS 以 `on(?:error\|load)=` 覆盖 `onload` 事件（`<svg/onload=>` 命中 `xss`）。窗口、分组、阈值与路径穿越规则不变 | 当前网页默认版本；固定合成数据（8 会话）不含这三类样本，重跑计数与 P2-R1 相同；对抗样本 29 条中应命中 19 条、已知缺口 4 条 |
-| P2-R6 | 2026-12-20 | P2-R5 + 获批压测清单抑制，等同于把 P2-R2 的抑制规则叠加到 P2-R5 | 当前实验候选版本；重跑计数与 P2-R2 相同 |
+| P2-R5 | 2026-12-20 | 单条请求规则补齐三条已知缺口：SQL 匹配前去掉 `/**/` 注释（`UNION/**/SELECT` 命中 `sql_injection`）、敏感路径允许 NUL 字节截断后缀（`.env%00.txt` 命中 `sensitive_path`）、XSS 以 `on(?:error\|load)=` 覆盖 `onload` 事件（`<svg/onload=>` 命中 `xss`）。窗口、分组、阈值与路径穿越规则不变 | 2026-12-20 至 12-21 的网页默认版本；固定合成数据（8 会话）不含这三类样本，重跑计数与 P2-R1 相同；对抗样本当时 29 条中应命中 19 条、已知缺口 4 条 |
+| P2-R6 | 2026-12-20 | P2-R5 + 获批压测清单抑制，等同于把 P2-R2 的抑制规则叠加到 P2-R5 | 2026-12-20 至 12-21 的实验候选版本；重跑计数与 P2-R2 相同 |
+| P2-R7 | 2026-12-21 | 对应上一批计划里的「是否把 WordPress 登录入口纳入敏感路径」：敏感路径枚举加入 `wp-login`，`/wp-login.php` 命中 `sensitive_path`；紧随其后的字符仍按 P2-R5 的后缀白名单（`/ ? # .`、NUL 或行尾）判定，`/blog/wp-login-help` 这类近形不误报。其余规则不变 | 当前网页默认版本；固定合成数据不含 wp-login 路径，重跑计数与 P2-R1 相同；对抗样本 30 条中应命中 20 条、已知缺口 3 条、良性近形 7 条 |
+| P2-R8 | 2026-12-21 | P2-R7 + 获批压测清单抑制，等同于把 P2-R2 的抑制规则叠加到 P2-R7 | 当前实验候选版本；重跑计数与 P2-R2 相同 |
 
 历史报告文件保存各自生成时的 `ruleVersion`，升级规则代码不会回写旧报告；`evidence/run-2026-11-12/` 中的 P2-R1 / P2-R2 记录保持原样。
 
 ## 对抗样本与已知缺口
 
-`fixtures/adversarial-cases.json`（`ruleVersion: P2-R5`，共 29 条单事件样本）配合 `tests/adversarial.test.js` 与 `tests/rule-upgrade.test.js` 逐条核对当前规则的实际表现，分三类：
+`fixtures/adversarial-cases.json`（`ruleVersion: P2-R7`，共 30 条单事件样本）配合 `tests/adversarial.test.js` 与 `tests/rule-upgrade.test.js` 逐条核对当前规则的实际表现，分三类：
 
 | 类别 | 条数 | 说明 |
 | --- | ---: | --- |
-| 应命中 | 19 | URL 编码（`..%2F`、`%3Cscript%3E`、`JaVaScRiPt%3A` 等）、大小写混合、双层编码（`decodePath` 解码两次）、`.env.bak.php` 双扩展名、扫描器 UA 大小写；以及 P2-R5 转正的 3 条：`UNION/**/SELECT` 注释拆分、`.env%00.txt` NUL 截断后缀、`<svg/onload=>` |
-| 已知缺口（`gap: true`） | 4 | 当前规则**不产生告警**，测试显式断言保持现状以免悄悄变化：三层编码、overlong UTF-8（`%c0%ae`）、`/wp-login.php`、上传双写扩展名 `/uploads/shell.php.jpg` |
-| 良性近形 | 6 | `/authors/42`、`/api/authenticator/status`、`union-station`、`onerror-explained`、`/docs/svg-onload-guide`、`/download/.environment`，不应告警 |
+| 应命中 | 20 | URL 编码（`..%2F`、`%3Cscript%3E`、`JaVaScRiPt%3A` 等）、大小写混合、双层编码（`decodePath` 解码两次）、`.env.bak.php` 双扩展名、扫描器 UA 大小写；P2-R5 转正的 3 条：`UNION/**/SELECT` 注释拆分、`.env%00.txt` NUL 截断后缀、`<svg/onload=>`；P2-R7 转正的 `/wp-login.php` |
+| 已知缺口（`gap: true`） | 3 | 当前规则**不产生告警**，测试显式断言保持现状以免悄悄变化：三层编码、overlong UTF-8（`%c0%ae`）、上传双写扩展名 `/uploads/shell.php.jpg` |
+| 良性近形 | 7 | `/authors/42`、`/api/authenticator/status`、`union-station`、`onerror-explained`、`/docs/svg-onload-guide`、`/download/.environment`、`/blog/wp-login-help`，不应告警 |
 
-P2-R5 之后剩余 4 条缺口是能力边界，不是“已覆盖”：要补其中某条，需按本页版本演进流程升规则版本（新的 `P2-R*`）、补固定样本并重跑评价，不在原版本上静默改正则。
+P2-R7 之后剩余 3 条缺口是能力边界，不是“已覆盖”：要补其中某条，需按本页版本演进流程升规则版本（新的 `P2-R*`）、补固定样本并重跑评价，不在原版本上静默改正则。`/blog/wp-login-help` 是 P2-R7 新增的良性近形样本，用来固定「子串相同但后缀不在白名单内不告警」的边界。
