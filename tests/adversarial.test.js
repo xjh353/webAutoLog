@@ -29,7 +29,7 @@ test('对抗样本集结构完整，版本与当前默认规则一致', () => {
     if (item.gap) assert.equal(item.expectedRules.length, 0, `缺口样本不应声明期望规则：${item.id}`);
     if (item.expectedRules.length) assert.equal(item.gap, false, `应命中的样本不应标为缺口：${item.id}`);
   }
-  assert.ok(fixture.cases.filter(item => item.gap).length >= 4);
+  assert.ok(fixture.cases.filter(item => item.gap).length >= 3);
   assert.ok(fixture.cases.filter(item => !item.gap && !item.expectedRules.length).length >= 2);
 });
 

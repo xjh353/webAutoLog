@@ -44,14 +44,14 @@ test('真实登录入口（/login、/api/auth/signin）仍会触发登录失败�
   }
 });
 
-test('固定样本文件与当前规则版本一一对应，默认与候选版本标签分别是 P2-R5 / P2-R6', () => {
+test('固定样本文件与当前规则版本一一对应，默认与候选版本标签分别是 P2-R7 / P2-R8', () => {
   assert.equal(cases.ruleVersion, RULE_VERSIONS.baseline);
-  assert.equal(RULE_VERSIONS.baseline, 'P2-R5');
-  assert.equal(RULE_VERSIONS['approved-load'], 'P2-R6');
-  assert.equal(analyze(burst('/login', 401)).ruleVersion, 'P2-R5');
+  assert.equal(RULE_VERSIONS.baseline, 'P2-R7');
+  assert.equal(RULE_VERSIONS['approved-load'], 'P2-R8');
+  assert.equal(analyze(burst('/login', 401)).ruleVersion, 'P2-R7');
   const approved = analyze(burst('/health', 200, 30), 'load.log',
     { strategy: 'approved-load', approvedLoadSessions: [{ service: 'web', sessionId: 'case-session' }] });
-  assert.equal(approved.ruleVersion, 'P2-R6');
+  assert.equal(approved.ruleVersion, 'P2-R8');
   assert.equal(approved.suppressed.length, 1);
   assert.equal(approved.suppressed[0].ruleId, 'request_burst');
 });

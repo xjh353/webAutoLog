@@ -16,9 +16,9 @@ function rulesFor(route, status = 200) {
   return analyze(line, 'upgrade.jsonl').alerts.map(alert => alert.ruleId).sort();
 }
 
-test('P2-R5 转正的三个缺口样本：SQL 注释拆分、NUL 截断后缀、svg onload 均命中且不再是缺口', () => {
-  assert.equal(RULE_VERSIONS.baseline, 'P2-R5');
-  assert.equal(RULE_VERSIONS['approved-load'], 'P2-R6');
+test('P2-R5 起转正的缺口样本：SQL 注释拆分、NUL 截断后缀、svg onload 均命中且不再是缺口', () => {
+  assert.equal(RULE_VERSIONS.baseline, 'P2-R7');
+  assert.equal(RULE_VERSIONS['approved-load'], 'P2-R8');
   const upgraded = ['sql-comment-split', 'null-byte-env', 'svg-onload'];
   for (const id of upgraded) {
     const item = byId(id);
@@ -29,8 +29,18 @@ test('P2-R5 转正的三个缺口样本：SQL 注释拆分、NUL 截断后缀、
   }
 });
 
+test('P2-R7 起 /wp-login.php 命中敏感路径，近形 /blog/wp-login-help 不误报', () => {
+  const item = byId('wp-login-path');
+  assert.ok(item, '缺少 wp-login-path 样本');
+  assert.equal(item.gap, false, 'wp-login-path 应已从已知缺口移出');
+  assert.deepEqual(item.expectedRules, ['sensitive_path']);
+  assert.deepEqual(rulesFor('/wp-login.php'), ['sensitive_path']);
+  assert.deepEqual(rulesFor('/blog/wp-login-help'), []);
+  assert.deepEqual(rulesFor('/wp-admin/setup.php'), ['sensitive_path']);
+});
+
 test('扩展后的模式不误伤良性近形，编码变体仍按期望命中', () => {
-  for (const route of ['/docs/svg-onload-guide', '/blog/onerror-explained', '/download/.environment', '/products/union-comment']) {
+  for (const route of ['/docs/svg-onload-guide', '/blog/onerror-explained', '/download/.environment', '/products/union-comment', '/blog/wp-login-help']) {
     assert.deepEqual(rulesFor(route), [], `不应误报：${route}`);
   }
   assert.deepEqual(rulesFor('/item?id=1%20UNION%20/*x*/%20ALL%20SELECT%201'), ['sql_injection']);
