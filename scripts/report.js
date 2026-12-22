@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 单文件命令行入口：不进浏览器、不写 data/，直接把一份日志的审计结论打到标准输出。
+// 命令行入口：不进浏览器、不写 data/，直接把一份或多份日志的审计结论打到标准输出。
 // 与网页共用同一套 analyze()，因此规则版本、证据关联与隔离口径与界面一致。
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,13 +8,13 @@ const { InputError } = require('../src/core/errors');
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const USAGE = [
-  '用法：node scripts/report.js <日志文件> [--json] [--explain] [--fail-on-high]',
+  '用法：node scripts/report.js <日志文件> [更多日志文件...] [--json] [--explain] [--fail-on-high]',
   '',
-  '不进浏览器、不写 data/，直接分析一份日志并输出审计结论：',
-  '  <日志文件>   Nginx/Apache Common 或 Combined 日志，或 JSON Lines（≤10 MB、≤100,000 行）',
-  '  --json       输出机器可读的 JSON（不含 events 明细，事件数见 eventCount）',
+  '不进浏览器、不写 data/，直接分析一份或多份日志并输出审计结论：',
+  '  <日志文件>   可给多个：Nginx/Apache Common 或 Combined 日志，或 JSON Lines（每个 ≤10 MB、≤100,000 行）',
+  '  --json       输出机器可读的 JSON（不含 events 明细，事件数见 eventCount；多文件时输出数组）',
   '  --explain    追加逐规则命中说明（Markdown 独立章节；与 --json 同用时输出 ruleExplanation 字段）',
-  '  --fail-on-high  存在高危告警时退出码为 2（0=无高危，1=用法或读取/分析错误），便于脚本化检查',
+  '  --fail-on-high  任一文件存在高危告警时退出码为 2（0=无高危，1=用法或读取/分析错误），便于脚本化检查',
 ].join('\n');
 
 function cell(value, max = 120) {
@@ -110,26 +110,34 @@ function main(argv) {
   const failOnHigh = args.includes('--fail-on-high');
   const targets = args.filter(item => !item.startsWith('-'));
   if (!targets.length) { process.stderr.write(`${USAGE}\n`); return 1; }
-  const target = targets[0];
-  let stat;
-  try { stat = fs.statSync(target); } catch { process.stderr.write(`无法读取文件：${target}\n`); return 1; }
-  if (!stat.isFile()) { process.stderr.write(`不是普通文件：${target}\n`); return 1; }
-  if (stat.size > MAX_BYTES) { process.stderr.write('文件超过 10 MB 上限\n'); return 1; }
-  let report;
-  try {
-    report = analyze(fs.readFileSync(target, 'utf8'), path.basename(target));
-  } catch (error) {
-    if (error instanceof InputError) { process.stderr.write(`分析失败：${error.message}\n`); return 1; }
-    throw error;
+  const reports = [];
+  for (const target of targets) {
+    let stat;
+    try { stat = fs.statSync(target); } catch { process.stderr.write(`无法读取文件：${target}\n`); return 1; }
+    if (!stat.isFile()) { process.stderr.write(`不是普通文件：${target}\n`); return 1; }
+    if (stat.size > MAX_BYTES) { process.stderr.write(`文件超过 10 MB 上限：${target}\n`); return 1; }
+    let report;
+    try {
+      report = analyze(fs.readFileSync(target, 'utf8'), path.basename(target));
+    } catch (error) {
+      if (error instanceof InputError) { process.stderr.write(`分析失败（${target}）：${error.message}\n`); return 1; }
+      throw error;
+    }
+    reports.push(report);
   }
   if (json) {
-    const payload = toJson(report);
-    if (explain) payload.ruleExplanation = explainRules(report);
-    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+    const payloads = reports.map(report => {
+      const payload = toJson(report);
+      if (explain) payload.ruleExplanation = explainRules(report);
+      return payload;
+    });
+    // 单文件保持对象形状不变（兼容既有脚本）；多文件输出数组。
+    const output = payloads.length === 1 ? payloads[0] : payloads;
+    process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
   } else {
-    process.stdout.write(renderMarkdown(report, { explain }));
+    process.stdout.write(reports.map(report => renderMarkdown(report, { explain })).join('\n---\n\n'));
   }
-  if (failOnHigh && report.summary.highCount > 0) return 2;
+  if (failOnHigh && reports.some(report => report.summary.highCount > 0)) return 2;
   return 0;
 }
 

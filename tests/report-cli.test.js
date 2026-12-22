@@ -111,6 +111,33 @@ test('report CLI --fail-on-high 存在高危告警时以 2 退出，只有中危
   });
 });
 
+test('report CLI 支持一次分析多个日志：Markdown 用分隔线隔开，JSON 输出数组，高危任一即退出 2', () => {
+  withLog((file, dir) => {
+    const medium = path.join(dir, 'medium.log');
+    fs.writeFileSync(medium, '203.0.113.9 - - [04/Nov/2026:10:05:00 +0800] "GET /wp-admin/setup HTTP/1.1" 404 12 "-" "curl/8.0"\n');
+    const md = run([medium, file, '--fail-on-high']);
+    assert.equal(md.status, 2, md.stderr);
+    assert.equal((md.stdout.match(/^# Web 日志审计报告/gm) || []).length, 2, '应输出两份报告');
+    assert.match(md.stdout, /\n---\n\n# Web 日志审计报告/, '两份 Markdown 之间应有分隔线');
+    assert.match(md.stdout, /敏感路径探测/);
+    assert.match(md.stdout, /登录失败激增/);
+
+    const json = run([medium, file, '--json']);
+    assert.equal(json.status, 0, json.stderr);
+    const list = JSON.parse(json.stdout);
+    assert.ok(Array.isArray(list), '多文件 --json 应输出数组');
+    assert.equal(list.length, 2);
+    assert.deepEqual(list.map(item => item.filename), ['medium.log', 'login-burst.log']);
+    assert.equal(list[0].alerts[0].ruleId, 'sensitive_path');
+    assert.equal(list[1].alerts[0].ruleId, 'login_failure');
+    assert.equal('events' in list[0], false);
+
+    const missing = run([medium, path.join(dir, '不存在.log')]);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /无法读取文件/);
+  });
+});
+
 test('renderMarkdown 转义表格单元格里的竖线与换行，toJson 不修改原报告', () => {
   const report = {
     id: 'x', datasetId: 'd', ruleVersion: 'P2-R1', strategy: 'baseline', filename: 'a|b.log', createdAt: '2026-11-04T02:05:00.000Z',
