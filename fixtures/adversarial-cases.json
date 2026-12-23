@@ -1,6 +1,6 @@
 {
-  "ruleVersion": "P2-R7",
-  "note": "对抗样本集：每条单事件独立分析，expectedRules 为当前规则（P2-R7）应收录的规则 ID。gap=true 表示当前规则未覆盖的已知缺口（expectedRules 为空，测试显式记录缺口而非假装已检出）；gap=false 且 expectedRules 为空表示良性近形，不应告警。P2-R5 已将 sql-comment-split、null-byte-env、svg-onload 三条缺口转正，P2-R7 将 wp-login-path 转正。",
+  "ruleVersion": "P2-R9",
+  "note": "对抗样本集：每条单事件独立分析，expectedRules 为当前规则（P2-R9）应收录的规则 ID。gap=true 表示当前规则未覆盖的已知缺口（expectedRules 为空，测试显式记录缺口而非假装已检出）；gap=false 且 expectedRules 为空表示良性近形，不应告警。P2-R5 已将 sql-comment-split、null-byte-env、svg-onload 三条缺口转正，P2-R7 将 wp-login-path 转正，P2-R9 将 triple-encoded 转正（解码上限由两次提到三次），四层编码记为新的已知边界。",
   "cases": [
     {
       "id": "enc-traversal-slash",
@@ -158,13 +158,22 @@
       "note": "P2-R5 起命中：SQL 匹配前去掉 /**/ 注释，UNION/**/SELECT 还原为 UNION SELECT"
     },
     {
-      "id": "gap-triple-encoded",
+      "id": "triple-encoded",
       "category": "双写/多层编码",
       "route": "/static/%25252e%25252e%25252fetc%25252fpasswd",
       "status": 200,
+      "expectedRules": ["path_traversal"],
+      "gap": false,
+      "note": "P2-R9 起命中：decodePath 解码三次，三层编码还原为 ../../etc/passwd"
+    },
+    {
+      "id": "gap-quad-encoded",
+      "category": "双写/多层编码",
+      "route": "/static/%2525252e%2525252e%2525252fetc%2525252fpasswd",
+      "status": 200,
       "expectedRules": [],
       "gap": true,
-      "note": "已知缺口：三层编码，decodePath 只解码两次"
+      "note": "已知边界：四层编码超过 decodePath 三次上限（有意限制解码次数，避免解码放大），当前不告警"
     },
     {
       "id": "gap-overlong-utf8",
@@ -273,6 +282,15 @@
       "expectedRules": [],
       "gap": false,
       "note": "含 wp-login 字样但后接 - 不在允许后缀内，P2-R7 加入 wp-login 后仍不应命中 sensitive_path"
+    },
+    {
+      "id": "benign-triple-encoded-text",
+      "category": "良性近形",
+      "route": "/search?q=%2525E4%2525BD%2525A0",
+      "status": 200,
+      "expectedRules": [],
+      "gap": false,
+      "note": "三层编码的中文查询词「你」：P2-R9 多解一层后得到普通文本，不应命中任何规则（确认多解码只帮助还原、不制造误报）"
     }
   ]
 }

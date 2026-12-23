@@ -1,5 +1,5 @@
 {
-  "ruleVersion": "P2-R7",
+  "ruleVersion": "P2-R9",
   "note": "登录路径匹配的固定回归样本：match 为应收录为登录尝试的路径段，noMatch 为 P2-R1/P2-R2 子串正则会误伤、P2-R3 起不再命中的路径。",
   "match": [
     "/login",

@@ -69,9 +69,13 @@ function parseLine(line, lineNumber) {
   };
 }
 
+// 最多解码三次：覆盖单层、双层与三层 URL 编码（P2-R9 起由两次提到三次）。
+// 设上限是为了避免人为构造的超深编码把解码变成放大攻击；四层及以上按已知边界记录。
+const DECODE_ROUNDS = 3;
+
 function decodePath(value) {
   let decoded = value;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < DECODE_ROUNDS; i++) {
     try {
       const next = decodeURIComponent(decoded);
       if (next === decoded) break;
@@ -81,4 +85,4 @@ function decodePath(value) {
   return decoded;
 }
 
-module.exports = { parseLine, decodePath };
+module.exports = { parseLine, decodePath, DECODE_ROUNDS };
