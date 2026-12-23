@@ -5,7 +5,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 ![零运行依赖](https://img.shields.io/badge/依赖-零第三方-4c1)
 ![范围](https://img.shields.io/badge/运行-本机离线-blue)
-![测试](https://img.shields.io/badge/测试-71%2F71%20通过-brightgreen)
+![测试](https://img.shields.io/badge/测试-72%2F72%20通过-brightgreen)
 
 ## 能做什么
 
@@ -15,7 +15,7 @@
 - **人工处置闭环**：`NEW → TRIAGED → CONFIRMED/DISMISSED → CLOSED`，每步记录操作人、理由与前后状态；告警列表可按级别、处置状态、规则与关键词（IP/路径/证据/事件 ID）组合筛选；被批准清单抑制的候选告警单独列出规则、来源、理由与事件 ID。
 - **可重复评价**：固定合成会话 + 双版本实验（P2-R9 默认 / P2-R10 获批压测候选），会话级 TP/FP/FN/TN 与逐次记录；评价输出另含逐规则 TP/FP 归因表；`fixtures/adversarial-cases.json` 用编码绕过、大小写、多层编码与近形样本记录当前规则的能力与剩余 3 条已知缺口。
 - **本机安全**：仅监听 `127.0.0.1`，不发送日志到外部；写接口（含删除）校验 Host、Origin 与 `application/json`，报告原子写入并以 CSP/`nosniff`/`frame-ancestors` 收窄页面能力；导出覆盖完整告警，CSV 做公式注入防护。
-- **存储与加载可控**：网页打开历史报告只拉取摘要视图（`?view=light`），事件原文按告警证据按需回查；历史报告可在页面删除，`data/` 最多保留 200 份（超出按创建时间淘汰最旧）；`npm run report <日志文件>` 可不进浏览器直接出 Markdown/JSON 审计结论，一次可给多个日志文件（Markdown 之间以 `---` 分隔，`--json` 输出数组）；加 `--explain` 输出逐规则命中说明，加 `--fail-on-high` 在存在高危告警时以退出码 2 结束，便于脚本化检查。
+- **存储与加载可控**：网页打开历史报告只拉取摘要视图（`?view=light`），事件原文按告警证据按需回查；历史报告可在页面删除，`data/` 最多保留 200 份（超出按创建时间淘汰最旧）；`npm run report <日志文件>` 可不进浏览器直接出 Markdown/JSON 审计结论，一次可给多个日志文件（Markdown 顶部先输出每文件一行 + 合计的汇总表，报告之间以 `---` 分隔，`--json` 输出数组）；加 `--explain` 输出逐规则命中说明，加 `--fail-on-high` 在存在高危告警时以退出码 2 结束，便于脚本化检查。
 
 ## 需求分析
 
@@ -55,10 +55,10 @@ npm start
 
 ```powershell
 npm run verify        # 一键验证：先跑测试，再跑评价
-npm test              # 71 个测试：解析、URL 解码上限（三层）、去重、时间窗口、证据关联、实验约定、CSV 防护、告警筛选、HTTP 写入守卫、原子写、历史删除与按需回查、保留上限、报告 CLI 与 --explain / --fail-on-high / 多文件、登录路径收窄、对抗样本与已知缺口、规则升级（P2-R9）、逐规则归因、错误分类
+npm test              # 72 个测试：解析、URL 解码上限（三层）、去重、时间窗口、证据关联、实验约定、CSV 防护、告警筛选、HTTP 写入守卫、原子写、历史删除与按需回查、保留上限、报告 CLI 与 --explain / --fail-on-high / 多文件 / 多文件汇总表、登录路径收窄、对抗样本与已知缺口、规则升级（P2-R9）、逐规则归因、错误分类
 npm run eval          # 回放合成数据，输出会话级评价与混淆矩阵
 npm run experiment    # 双版各 3 轮，产物写入本机 data/experiments/（不入库）
-npm run report -- .\access.log        # 命令行报告（单文件/多文件）：输出 Markdown 审计摘要（加 --json 输出机器可读报告，加 --explain 输出逐规则命中说明，加 --fail-on-high 有高危告警时退出码 2；一次可给多个日志文件）
+npm run report -- .\access.log        # 命令行报告（单文件/多文件）：输出 Markdown 审计摘要（加 --json 输出机器可读报告，加 --explain 输出逐规则命中说明，加 --fail-on-high 有高危告警时退出码 2；一次可给多个日志文件，多文件时顶部先出汇总表）
 ```
 
 `npm run verify` 是提交前应跑的完整校验，等价于依次执行 `npm test` 与 `npm run eval`。
@@ -93,7 +93,7 @@ npm run report -- .\access.log        # 命令行报告（单文件/多文件）
 src/analysis/     日志解析、规则检测、统计与证据关联
 src/server/       本地 HTTP 接口、报告存储、人工处置
 public/           页面、交互与可单测的纯逻辑（csv.js 导出、filters.js 筛选）
-tests/            回归测试（71 项）
+tests/            回归测试（72 项）
 scripts/          合成数据评价脚本与报告 CLI（report.js，支持一次分析多个日志）
 fixtures/         固定合成情境、外部批准清单和实验约定
 docs/             契约、评价、讲解、实验与交付材料
@@ -103,7 +103,7 @@ data/             运行时生成的本地报告（不纳入 Git）
 
 ## 验证结果
 
-`npm test` **73/73 通过**（远端基线 71/71，合并本地 2 项 demo 测试后 73/73），`npm run eval` 与 `npm run experiment` 正常（输出含逐规则 TP/FP 归因表 `attribution`）。一次真实运行（8 个合成会话／94 条记录，测试分区）的结果（固化为 2026-11-12 的 `P2-R1` / `P2-R2` 标签；当前代码的 `P2-R9` / `P2-R10` 在收窄登录路径匹配、补齐三条单条规则缺口、把 `wp-login` 纳入敏感路径枚举之外再把 URL 解码上限提到三次，重跑计数一致）：
+`npm test` **72/72 通过**，`npm run eval` 与 `npm run experiment` 正常（输出含逐规则 TP/FP 归因表 `attribution`）。一次真实运行（8 个合成会话／94 条记录，测试分区）的结果（固化为 2026-11-12 的 `P2-R1` / `P2-R2` 标签；当前代码的 `P2-R9` / `P2-R10` 在收窄登录路径匹配、补齐三条单条规则缺口、把 `wp-login` 纳入敏感路径枚举之外再把 URL 解码上限提到三次，重跑计数一致）：
 
 | 版本 | TP | FP | FN | TN | Precision | Recall | FPR | 待复核 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -120,8 +120,6 @@ data/             运行时生成的本地报告（不纳入 Git）
 - 实验：[工程实验与交接](docs/experiment.md) · [数据集与训练说明](docs/数据集与训练说明.md) · [四项量规自评](docs/课程要求对照.md)
 - 迭代：[增量交付记录](docs/增量交付记录.md)（每批改了什么、证据在哪、下一批计划）
 - 复现：[结对复核模板](docs/peer-review.md)（填写栏由伙伴本人完成，不代填代签）
-- 分类交付：[阶段交付总入口](docs/阶段交付/00_分类目录与提交说明.md) · [阶段提交报告](docs/阶段交付/00_阶段提交报告.md) · [课程要求落地与实施进度方案](docs/阶段交付/07_参考资料/课程要求落地与实施进度方案.md) · [教学数据与结对验收](docs/教学数据与结对验收.md) · [评价 Agent 设计](docs/评价Agent.md)
-- 对抗实验：[总览与三环节进度](docs/对抗实验/00_对抗实验总览.md) · [环节1 证据挑战复核报告](docs/对抗实验/01_环节1_证据挑战复核报告.md) · [环节2 变更接力执行卡](docs/对抗实验/02_环节2_变更接力_执行卡.md) · [环节3 对抗复核执行卡](docs/对抗实验/03_环节3_对抗复核_执行卡.md)
 
 ## 边界与数据
 
