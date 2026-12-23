@@ -12,6 +12,7 @@ const USAGE = [
   '',
   '不进浏览器、不写 data/，直接分析一份或多份日志并输出审计结论：',
   '  <日志文件>   可给多个：Nginx/Apache Common 或 Combined 日志，或 JSON Lines（每个 ≤10 MB、≤100,000 行）',
+  '  多文件 Markdown  顶部先输出「Web 日志审计汇总」表（每文件一行 + 合计），再按文件输出完整报告，之间用 --- 分隔',
   '  --json       输出机器可读的 JSON（不含 events 明细，事件数见 eventCount；多文件时输出数组）',
   '  --explain    追加逐规则命中说明（Markdown 独立章节；与 --json 同用时输出 ruleExplanation 字段）',
   '  --fail-on-high  任一文件存在高危告警时退出码为 2（0=无高危，1=用法或读取/分析错误），便于脚本化检查',
@@ -96,6 +97,27 @@ function renderMarkdown(report, options = {}) {
   return `${lines.join('\n')}`;
 }
 
+// 多文件 Markdown 输出顶部的汇总表：每个文件一行，末尾合计，便于一次检查多份日志时先看整体。
+function renderSummaryMarkdown(reports) {
+  const lines = ['# Web 日志审计汇总', '',
+    '| # | 文件 | 规则版本 | 有效请求 | 隔离行 | 告警 | 高危 |',
+    '| ---: | --- | --- | ---: | ---: | ---: | ---: |'];
+  reports.forEach((report, index) => {
+    const { summary } = report;
+    lines.push(`| ${index + 1} | ${cell(report.filename)} | ${report.ruleVersion} | ${summary.total} | ${summary.invalidCount} | ${summary.alertCount} | ${summary.highCount} |`);
+  });
+  const totals = reports.reduce((acc, report) => {
+    acc.total += report.summary.total;
+    acc.invalidCount += report.summary.invalidCount;
+    acc.alertCount += report.summary.alertCount;
+    acc.highCount += report.summary.highCount;
+    return acc;
+  }, { total: 0, invalidCount: 0, alertCount: 0, highCount: 0 });
+  lines.push(`| 合计 | ${reports.length} 份 | — | ${totals.total} | ${totals.invalidCount} | ${totals.alertCount} | ${totals.highCount} |`);
+  lines.push('');
+  return `${lines.join('\n')}`;
+}
+
 // JSON 输出保留报告全部字段，但不重复塞进 events 明细致使输出与输入同量级。
 function toJson(report) {
   const { events, ...rest } = report;
@@ -134,12 +156,15 @@ function main(argv) {
     // 单文件保持对象形状不变（兼容既有脚本）；多文件输出数组。
     const output = payloads.length === 1 ? payloads[0] : payloads;
     process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
+  } else if (reports.length === 1) {
+    process.stdout.write(renderMarkdown(reports[0], { explain }));
   } else {
-    process.stdout.write(reports.map(report => renderMarkdown(report, { explain })).join('\n---\n\n'));
+    const body = reports.map(report => renderMarkdown(report, { explain })).join('\n---\n\n');
+    process.stdout.write(`${renderSummaryMarkdown(reports)}\n---\n\n${body}`);
   }
   if (failOnHigh && reports.some(report => report.summary.highCount > 0)) return 2;
   return 0;
 }
 
 if (require.main === module) process.exitCode = main(process.argv);
-module.exports = { renderMarkdown, toJson, explainRules, USAGE };
+module.exports = { renderMarkdown, renderSummaryMarkdown, toJson, explainRules, USAGE };

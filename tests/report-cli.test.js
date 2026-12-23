@@ -138,6 +138,28 @@ test('report CLI 支持一次分析多个日志：Markdown 用分隔线隔开，
   });
 });
 
+test('report CLI 多文件 Markdown 顶部输出汇总表：每文件一行含计数与规则版本，末尾合计，单文件不输出', () => {
+  withLog((file, dir) => {
+    const medium = path.join(dir, 'medium.log');
+    fs.writeFileSync(medium, '203.0.113.9 - - [04/Nov/2026:10:05:00 +0800] "GET /wp-admin/setup HTTP/1.1" 404 12 "-" "curl/8.0"\n');
+    const md = run([medium, file]);
+    assert.equal(md.status, 0, md.stderr);
+    assert.match(md.stdout, /^# Web 日志审计汇总\n\n\| # \| 文件 \| 规则版本 \| 有效请求 \| 隔离行 \| 告警 \| 高危 \|/);
+    assert.match(md.stdout, /\| 1 \| medium\.log \| P2-R9 \| 1 \| 0 \| 1 \| 0 \|/);
+    assert.match(md.stdout, /\| 2 \| login-burst\.log \| P2-R9 \| 6 \| 1 \| 1 \| 1 \|/);
+    assert.match(md.stdout, /\| 合计 \| 2 份 \| — \| 7 \| 1 \| 2 \| 1 \|/);
+    assert.match(md.stdout, /\n---\n\n# Web 日志审计报告/);
+    assert.equal((md.stdout.match(/^# Web 日志审计报告/gm) || []).length, 2, '汇总表后仍应输出两份完整报告');
+
+    const single = run([file]);
+    assert.doesNotMatch(single.stdout, /Web 日志审计汇总/, '单文件不加汇总表，保持原输出');
+
+    const json = run([medium, file, '--json']);
+    assert.equal(json.status, 0, json.stderr);
+    assert.ok(Array.isArray(JSON.parse(json.stdout)), '多文件 --json 仍输出数组，不套汇总包装');
+  });
+});
+
 test('renderMarkdown 转义表格单元格里的竖线与换行，toJson 不修改原报告', () => {
   const report = {
     id: 'x', datasetId: 'd', ruleVersion: 'P2-R1', strategy: 'baseline', filename: 'a|b.log', createdAt: '2026-11-04T02:05:00.000Z',
